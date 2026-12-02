@@ -1,5 +1,5 @@
 /* Painel SGQ · CRCO — js/tri7.js (0.12.0: o app.js foi dividido por página; tudo continua no mesmo escopo global, na ordem do index.html) */
-(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/tri7.js']='0.36.0';
+(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/tri7.js']='0.36.1';
   function ehCanc(st){ return st==='CD'||st==='CP'||st==='CC'; } // 0.10.5: a partir desta competência, reingresso só com retorno comprovado (Re-análise depois de Nota de Exigência)
   function exAjuste(a, ix){
     if (a.nexV===undefined){ a.nexV=a.nex||0; a.npgV=a.npg||0; a.nriV=a.nri||0; a.catV=a.cat; a.motivoV=a.motivo; }
@@ -139,7 +139,7 @@
   // ——— página "Quem fez · Tri7"
   function renderTri(){
     var el=$('tabTri'); if (!el) return;
-    if (!Object.keys(state.andam).length){ el.innerHTML='<div class="empty"><b>Nenhum Relatório de andamentos importado</b>No Tri7, gere o <i>Relatório de andamentos</i> com 0011 Prenotado, 0504 Prenotado Automaticamente, 0357 Re-análise, 0334 Revisão de Exigência, 0326 Nota de Exigência, Custas Informadas (SAEC/ONR), 0019 Selos Gerados e Cancelado por Desistência ou Impossibilidade, e solte o .xls em <b>Importar dados</b>. Ele substitui a planilha Andamentos antiga (certidões saem dele também).</div>'; return; }
+    if (!Object.keys(state.andam).length){ el.innerHTML='<div class="empty"><b>Nenhum Relatório de andamentos importado</b>No Tri7, gere o <i>Relatório de andamentos</i> em 3 lotes (os códigos prontos para copiar estão em <b>Importar dados › Lotes do Tri7</b>), e solte o .xls em <b>Importar dados</b>. Ele substitui a planilha Andamentos antiga (certidões saem dele também).</div>'; return; }
     aplicarTri7();
     var P=tri7PorPessoa(), ix=andIndice(), cer=certRecs();
     Object.keys(P).forEach(function(k){ P[k].CE=0; });
