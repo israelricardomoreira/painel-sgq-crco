@@ -1,7 +1,7 @@
 /* Painel SGQ · CRCO — js/construtor.js (0.19.0: Meus painéis — construtor de cartões no estilo das ferramentas de BI; 0.37.0: importa o JSON do VHL, ver js/vhl.js)
  * Cada cartão é uma "pergunta": fonte → filtros → medida (ou taxa A ÷ B) → agrupar por (até 2) → formato.
  * Os painéis ficam no banco (coleção paineis): versões novas do painel não apagam nada, e entram no backup. */
-(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/construtor.js']='0.37.1';
+(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/construtor.js']='0.37.2';
   var PN_DOW=['Domingo','Segunda','Terça','Quarta','Quinta','Sexta','Sábado'];
   function pnDow(iso){ if (!iso) return null; var p=String(iso).slice(0,10).split('-').map(Number); return PN_DOW[new Date(Date.UTC(p[0],p[1]-1,p[2])).getUTCDay()]; }
   function pnMesIso(iso){ return iso?String(iso).slice(0,7):null; }
@@ -149,7 +149,7 @@
   function pnRolavel(h){ return h.replace(/<div class="tbl-wrap"/g,'<div class="tbl-wrap" tabindex="0" role="region" aria-label="Tabela do cartão (role para ver tudo)"'); }
   function pnDesenho(c){
     var F=PN_FONTES[c.f]; if (!F) return '<div class="gm-vazio">Fonte desconhecida</div>';
-    if (c.vhl&&c.vhl.selo==='nao') return '<div class="gm-vazio">Não reproduzível no painel. '+esc((c.vhl.mot||[])[0]||'')+'</div>'; // 0.37.0
+    if (c.vhl){ var bl=vhlBloqueio(c); if (bl) return bl; } // 0.37.2: cartão do VHL sem dado ou sem nomes não desenha gráfico
     var R=pnCalc(c), fmt=pnSugerir(c), un=R.un, h='';
     if (fmt==='numero'||!c.g1){ var ok=pnMetaOk(c,R.total);
       h='<div class="pn-num"><b>'+pnFmtV(R.total,un)+'</b>'+(ok!=null?'<span class="pill '+(ok?'good':'crit')+'">'+(ok?'atende a meta':'fora da meta')+' ('+(c.meta.bom==='acima'?'≥ ':'≤ ')+pnFmtV(+c.meta.v,un)+')</span>':'')+'<small>'+(R.totB!=null?pnFmtV(R.totA,'')+' ÷ '+pnFmtV(R.totB,'')+' · '+R.nA.toLocaleString('pt-BR')+' registros em A, '+R.nB.toLocaleString('pt-BR')+' em B':R.nA.toLocaleString('pt-BR')+((c.m||{}).t==='distintos'?' registros':' casos')+(R.nB!=null?' · base '+R.nB.toLocaleString('pt-BR'):''))+'</small></div>'; }
@@ -196,7 +196,7 @@
     var cards=P.cards||[];
     h+=cards.length?'<div class="pn-grid">'+cards.map(function(c,i){ var corpo; try{ corpo=pnDesenho(c); }catch(e){ corpo='<div class="gm-vazio">Não consegui montar este cartão: '+esc(e.message)+'</div>'; }
       var tt=esc(c.titulo||'Sem título');
-      return '<div class="gm-card pn-card'+(c.largo?' largo':'')+'" data-pncardid="'+esc(c.id)+'"><div class="gm-h"><span class="gm-t">'+tt+'</span>'+pnCabecalho(c)+(podeEscrever?'<span class="pn-acoes"><button class="lnk" type="button" data-pnedit="'+i+'" aria-label="Editar o cartão '+tt+'">editar</button><button class="lnk" type="button" data-pndup="'+i+'" aria-label="Duplicar o cartão '+tt+'">duplicar</button><button class="lnk" type="button" data-pnmover="'+i+'|-1" aria-label="Mover '+tt+' para trás">←</button><button class="lnk" type="button" data-pnmover="'+i+'|1" aria-label="Mover '+tt+' para frente">→</button><button class="lnk" type="button" data-pndel="'+i+'" aria-label="Excluir o cartão '+tt+'">excluir</button></span>':'')+'</div>'+corpo+'<p class="pn-desc">'+pnDescr(c)+'</p>'+(c.nota?'<p class="pn-nota">'+esc(c.nota)+'</p>':'')+pnVhlRodape(c)+'</div>'; }).join('')+'</div>':'<div class="empty"><b>Painel vazio</b>Clique em "+ Cartão".</div>';
+      return '<div class="gm-card pn-card'+(c.largo?' largo':'')+(c.vhl&&vhlBloqueado(c)?' pn-cinza':'')+'" data-pncardid="'+esc(c.id)+'"><div class="gm-h"><span class="gm-t">'+tt+'</span>'+pnCabecalho(c)+(podeEscrever?'<span class="pn-acoes"><button class="lnk" type="button" data-pnedit="'+i+'" aria-label="Editar o cartão '+tt+'">editar</button><button class="lnk" type="button" data-pndup="'+i+'" aria-label="Duplicar o cartão '+tt+'">duplicar</button><button class="lnk" type="button" data-pnmover="'+i+'|-1" aria-label="Mover '+tt+' para trás">←</button><button class="lnk" type="button" data-pnmover="'+i+'|1" aria-label="Mover '+tt+' para frente">→</button><button class="lnk" type="button" data-pndel="'+i+'" aria-label="Excluir o cartão '+tt+'">excluir</button></span>':'')+'</div>'+corpo+pnRodapeCard(c)+'</div>'; }).join('')+'</div>':'<div class="empty"><b>Painel vazio</b>Clique em "+ Cartão".</div>';
     el.innerHTML=h; }
   // 0.34.1: o título do painel vira campo no próprio lugar (Enter grava, Esc cancela)
   function pnNomeEditar(){ var b=document.querySelector('#tabPn .pn-nome'), P=state.pnSel?state.pn[state.pnSel]:null; if (!b||!P||!podeEscrever||state.pnNomeEd) return;
