@@ -2,7 +2,7 @@
  * Monta, com os mesmos números da Ficha da pessoa, a folha de 1 página do POP-SGQ-FDB-001 (proposta de 9 blocos):
  * fatos do período, comparados só com a faixa da própria função; sem ranking, sem saúde, sem remuneração.
  * Nada é gravado: abre uma janela de impressão. O gestor completa à mão os blocos 8 e 9. */
-(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/folha.js']='0.35.1';
+(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/folha.js']='0.36.0';
 
   // A nota entra como contexto no bloco "Tempo de trabalho" (decisão da gestão pendente: pôr false tira a nota da folha)
   var FOLHA_NOTA=true;
@@ -30,7 +30,7 @@
       return {nat:n, docs:mD[n], inc:mI[n]||0, taxa:t, taxaEq:grande?te:null, acima:grande&&t!=null&&te!=null&&(mI[n]||0)>=2&&t>te*1.5}; });
     // aprendizagem (contexto, não pontua)
     var ap=(typeof aprLista==='function'?aprLista():[]).filter(function(a){ return a.k===k||semAc(a.nome||'')===semAc(nome); });
-    // 0.35.1: só o que mudou no período (treinou, concluiu ou ainda está em acompanhamento); "Apto por experiência" não vira linha.
+    // 0.36.0: só o que mudou no período (treinou, concluiu ou ainda está em acompanhamento); "Apto por experiência" não vira linha.
     // O resto entra no resumo (aptidão registrada = mesmo número do contexto da Ficha) e a lista completa fica na COMPET-SGQ-001.
     var m0=A.MS[0]||'', m1=A.MS[A.MS.length-1]||'';
     function noPer(dt){ var m=String(dt||'').slice(0,7); return !!m&&m>=m0&&m<=m1; }

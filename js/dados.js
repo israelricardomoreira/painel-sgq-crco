@@ -1,5 +1,5 @@
 /* Painel SGQ · CRCO — js/dados.js (0.12.0: o app.js foi dividido por página; tudo continua no mesmo escopo global, na ordem do index.html) */
-(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/dados.js']='0.35.1';
+(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/dados.js']='0.36.0';
  // 0.x = em validação; vira 1.0.0 depois da apresentação ao Oficial
   // 0.11.0: proteção de versão — index.html, motor.js e nuvem.js levam a versão; se algum arquivo ficou de outra entrega, avisa no topo
   function checarVersoes(ver){ ver=ver||APP_VERSAO; var el=document.getElementById('avisoVersao'); if (!el) return; var meta=document.querySelector('meta[name="painel-versao"]'), dif=[];
@@ -107,7 +107,12 @@
     resumo.push(['KPI-01','Taxa de não conformidade interna (RI) — atos com inconformidade', xF("SUM('KPI-01'!D2:D"+(nR+1)+')'), xF("COUNTA('KPI-01'!A2:A"+(nR+1)+')'), 'Aba KPI-01: atos registrados no mês com ao menos 1 inconformidade (de qualquer data) ÷ atos registrados.']);
     // KPI-09 (sem nomes: só matrícula)
     var k9=state.k9[m];
-    if (k9){ var l9=k9.pessoas.map(function(p){ return [p.mat, p.h, p.hl]; });
+    if (k9&&k9.fonte==='vhl'){ var lv=k9.pessoas.map(function(p,i){ return ['Colaborador '+(i+1), p.ia]; });
+      var wsv=xFolha(['Colaborador (sem nome)','IA · absenteísmo (%)'], lv, [22,20]);
+      XLSX.utils.sheet_add_aoa(wsv,[['Fonte','VHL · Índices de Equipe'],['Colaboradores',k9.headcount],['Exportada em',k9.exportadoEm||'']],{origin:'D1'}); wsv['!cols'].push({wch:2},{wch:16},{wch:24});
+      XLSX.utils.book_append_sheet(wb, wsv, 'KPI-09');
+      resumo.push(['KPI-09','Absenteísmo', xF("AVERAGE('KPI-09'!B2:B"+(lv.length+1)+')'), 100, 'Média do IA (índice de absenteísmo do VHL · Índices de Equipe) dos colaboradores. O valor de cada um vem pronto do VHL.']); }
+    else if (k9){ var l9=k9.pessoas.map(function(p){ return [p.mat, p.h, p.hl]; });
       var ws9=xFolha(['Matrícula','Horas de ausência gerenciável','Horas de licença (fora da meta)'], l9, [12,24,26]);
       XLSX.utils.sheet_add_aoa(ws9,[['Headcount',k9.headcount],['Jornada mensal (h)',k9.jornada],['Período da folha',k9.periodo]],{origin:'E1'}); ws9['!cols'].push({wch:2},{wch:20},{wch:24});
       XLSX.utils.book_append_sheet(wb, ws9, 'KPI-09');
@@ -136,7 +141,7 @@
     toast('Memória de cálculo baixada');
   }
   // ——— 0.14.0: histórico de gravações (versão anterior de cada registro) ———
-  var HV_NOME={meses:'RI · atos',logs:'RI · linha do tempo',brutos:'dados brutos do VHL',serv:'outras serventias',andam:'Tri7 · andamentos',cert:'certidões',inconf:'inconformidades',senhas:'senhas',trab:'tempo de trabalho',kpi09:'folha (KPI-09)',kpis:'lançamento de KPI',justificativas:'justificativa',avaliacoes:'avaliação de exigências',inc_cat:'categoria de erro',config:'configuração',feedback:'feedback',aprendiz:'aprendizagem',paineis:'Meus painéis'};
+  var HV_NOME={meses:'RI · atos',logs:'RI · linha do tempo',brutos:'dados brutos do VHL',serv:'outras serventias',andam:'Tri7 · andamentos',cert:'certidões',inconf:'inconformidades',senhas:'senhas',trab:'tempo de trabalho',kpi09:'absenteísmo (KPI-09)',kpis:'lançamento de KPI',justificativas:'justificativa',avaliacoes:'avaliação de exigências',inc_cat:'categoria de erro',config:'configuração',feedback:'feedback',aprendiz:'aprendizagem',paineis:'Meus painéis'};
   var HV_IMPORT={meses:1,logs:1,brutos:1,serv:1,andam:1,cert:1,inconf:1,senhas:1,trab:1,kpi09:1};
   function hvRotulo(v){ var n=HV_NOME[v.colecao]||v.colecao, id=String(v.doc_id); var m=id.match(/(\d{4}-\d{2})$/); return n+(m?' · '+nomeMes(m[1]):(v.colecao==='config'?' · '+id:v.colecao==='brutos'?' · '+id:'')); }
   // agrupa as versões por gravação: mesma pessoa, mesmo tipo (importação ou ajuste manual) e menos de 90 s entre uma e outra

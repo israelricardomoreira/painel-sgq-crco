@@ -1,5 +1,5 @@
 /* Painel SGQ · CRCO — js/saude.js (0.14.0: página Saúde dos dados — cobertura de cada fonte mês a mês e aviso de mês incompleto antes de lançar) */
-(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/saude.js']='0.35.1';
+(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/saude.js']='0.36.0';
   // Antes deste mês, Tri7 parcial, certidões sem natureza e atos sem histórico são limitação conhecida (decisão de não reimportar jan–set/2026)
   var SAUDE_MARCO='2026-10';
   var SD_NIVEL={ok:['good','ok'], at:['warn','atenção'], falta:['crit','falta'], lim:['mute','limitação conhecida'], na:['mute','—']};
@@ -57,7 +57,7 @@
       out.sen=falt.length>1?sdItem('Senhas (PAINEL-05)','at',nd+' de '+U.length+' dias','Dias úteis sem senha: '+falt.slice(0,6).map(function(x){ return fmtData(sdIso(x)).slice(0,5); }).join(', ')+(falt.length>6?'…':'')+'. Confira se a exportação pegou o mês inteiro.'):sdItem('Senhas (PAINEL-05)','ok',nd+' de '+U.length+' dias'); }
     // Folha (KPI-09)
     var k9=Object.keys(state.k9||{}).sort()[0];
-    out.fol=state.k9[m]?sdItem('Folha · eventos (KPI-09)','ok','importada',state.k9[m].periodo?'Período da folha: '+state.k9[m].periodo+'.':''):(k9&&m>k9?sdItem('Folha · eventos (KPI-09)',fech?'falta':'at','não importada','Sem a folha, o KPI-09 e a quantidade de colaboradores do KPI-08 não saem.'):sdItem('Folha · eventos (KPI-09)','na','lançado à mão','Antes da importação da folha, o KPI-09 foi lançado direto no ANOREG+.'));
+    out.fol=state.k9[m]?(state.k9[m].fonte==='vhl'?sdItem('Absenteísmo · VHL Índices de Equipe (KPI-09)','ok','importada',state.k9[m].headcount+' colaboradores'+(state.k9[m].exportadoEm?' · exportada em '+state.k9[m].exportadoEm:'')+'.'):sdItem('Folha · eventos (KPI-09)','ok','importada',state.k9[m].periodo?'Período da folha: '+state.k9[m].periodo+'.':'')):(k9&&m>k9?sdItem('Absenteísmo · VHL Índices de Equipe (KPI-09)',fech?'falta':'at','não importada','Sem a planilha Índices de Equipe do VHL, o KPI-09 e a quantidade de colaboradores do KPI-08 não saem.'):sdItem('Folha · eventos (KPI-09)','na','lançado à mão','Antes da importação da folha, o KPI-09 foi lançado direto no ANOREG+.'));
     return out;
   }
   var SD_COLS=[['vhl','PAINEL-01'],['eta','PAINEL-02'],['tri','Tri7'],['inc','Inconf.'],['srv','Outras serv.'],['cer','Certidões'],['sen','Senhas'],['fol','Folha']];
