@@ -1,5 +1,5 @@
 /* Painel SGQ · CRCO — js/importar.js (0.12.0: o app.js foi dividido por página; tudo continua no mesmo escopo global, na ordem do index.html) */
-(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/importar.js']='0.36.1';
+(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/importar.js']='0.36.2';
   function salvarCfg(){ if (dbPronto&&podeEscrever) db.doc('config/geral').set({feriadosExtras:state.extras, expIni:state.cfg.expIni, expFim:state.cfg.expFim, intim:null}).catch(function(){ toast('Não consegui salvar a configuração'); }); }
 
   function avDoc(a,res,ob){ return res?{codigo:a.c,mes:a.mes,natureza:a.natOrig||a.nat,exigencias:a.nex,resultado:res,obs:ob,em:new Date().toISOString()}:null; }
@@ -90,7 +90,8 @@
   }
   function k9Guardar(r){
     if (!r.mes){ dlgPedir(r.fonte==='vhl'?'A planilha Índices de Equipe do VHL não traz o período. Confirme a competência (o mês a que os índices se referem).':'Não achei o período no arquivo '+r.arquivo+'. Informe a competência.', r.mesSug||state.lancMes||mesAnt(mesHoje()), {titulo:'Competência do KPI-09', campo:{rotulo:'Competência (AAAA-MM)', tipo:'month', obrig:true, valida:function(v){ return /^\d{4}-\d{2}$/.test(v)?null:'Use o formato AAAA-MM (ex.: 2026-10)'; }}}).then(function(v){ if (!v) return; r.mes=v; k9Guardar(r); }); return; }
-    state.k9[r.mes]=r; state.lancMes=r.mes; state.impFeito.k9=(state.impFeito.k9||0)+1;
+    state.k9[r.mes]=r; state.lancMes=r.mes; state.impFeito.k9=(state.impFeito.k9||0)+1; state.impFeito.k9mes=r.mes;
+    atualizarChips(); // 0.36.2: a planilha do VHL pede a competência depois da importação; o chip só ficava verde na próxima importação
     toast('KPI-09 de '+compLabel(r.mes)+' apurado'+(r.fonte==='vhl'?' pelo VHL: IA médio de '+numBR(r.iaMedia)+'%':'')+' ('+r.headcount+' colaboradores)');
     if (dbPronto&&podeEscrever) db.doc('kpi09/'+r.mes).set(r).catch(function(){ toast('Apurado, mas não consegui salvar'); });
   }
@@ -116,7 +117,7 @@
     IMP_TIPOS.forEach(function(x){ var n=state.arquivos[x[0]].length, el=$(x[1]); if (!el) return;
       el.className='chip'+(n?' ok':''); el.textContent=(n?'✓ ':'')+x[2]+(n?' · '+n.toLocaleString('pt-BR')+' linhas':''); if (x[0]==='tri7') el.hidden=!n; });
     [['senhas','chipSenhas','PAINEL-05 · Senhas'],['k9','chipK9','VHL · Índices de Equipe (KPI-09)'],['trab','chipTrab','Desempenho Usuário · tempo de trabalho']].forEach(function(x){ var n=state.impFeito[x[0]]||0, el=$(x[1]); if (!el) return;
-      el.className='chip'+(n?' ok':''); el.textContent=(n?'✓ ':'')+x[2]+(n?' · salvo':''); });
+      el.className='chip'+(n?' ok':''); el.textContent=(n?'✓ ':'')+x[2]+(n?' · salvo'+(x[0]==='k9'&&state.impFeito.k9mes?' em '+nomeMes(state.impFeito.k9mes):''):''); });
   }
   function mesesDe(rows, campo){ var o={}; Motor.linhas(rows).forEach(function(r){ var d=Motor.paraDia(r[campo],XLSX.SSF); if (d!=null) o[Motor.isoDeDia(d).slice(0,7)]=1; }); return Object.keys(o).sort(); }
   function listaMeses(ms){ return ms.length>4?nomeMes(ms[0])+' a '+nomeMes(ms[ms.length-1])+' ('+ms.length+' meses)':ms.map(nomeMes).join(', '); }
