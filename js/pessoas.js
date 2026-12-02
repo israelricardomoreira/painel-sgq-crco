@@ -4,7 +4,7 @@
  * inconformidades (responsável) e folha. O painel inteiro passa a mostrar só o nome de exibição; os nomes de origem
  * ficam na trilha (dica do nome e nesta página). Guardado em config/pessoas = {p:{id:{nome, v:[nomes de origem], sit, ate, ign}}, em, por}.
  * A troca dos nomes acontece quando os dados são lidos (decodificação), por isso salvar o cadastro recarrega a página. */
-(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/pessoas.js']='0.35.1';
+(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/pessoas.js']='0.36.0';
   var PES={p:{}, map:{}, carregado:false}, PES_VISTOS={};
   var PES_FONTES={vhl:'VHL', tri7:'Tri7', senhas:'Senhas', inc:'Inconformidades', trab:'Desempenho Usuário', folha:'Folha'};
   function pesNorm(s){ return semAc(s).replace(/\s+/g,' ').trim(); }
@@ -35,7 +35,7 @@
   }
   pesEmbrulhar();
   function pesInc(recs){ return (recs||[]).map(function(r){ if (!r||!r.r) return r; var n=pesNome(r.r,'inc'); return n===r.r?r:Object.assign({},r,{r:n}); }); }
-  function pesFolha(){ Object.keys(state.k9||{}).forEach(function(m){ var k=state.k9[m]; (k&&k.pessoas?(Array.isArray(k.pessoas)?k.pessoas:Object.keys(k.pessoas)):[]).forEach(function(p){ var n=typeof p==='string'?p:(p&&(p.nome||p.n)); if (n) pesNome(n,'folha'); }); }); }
+  function pesFolha(){ Object.keys(state.k9||{}).forEach(function(m){ var k=state.k9[m]; (k&&k.pessoas?(Array.isArray(k.pessoas)?k.pessoas:Object.keys(k.pessoas)):[]).forEach(function(p){ var n=typeof p==='string'?p:(p&&(p.nome||p.n)); if (n) pesNome(n,k.fonte==='vhl'?'vhl':'folha'); }); }); }
 
   // ═════════ página "Nomes das pessoas" (menu Dados) ═════════
   function pesSugestao(){ // agrupa os nomes vistos pelo primeiro + último nome

@@ -1,5 +1,5 @@
 /* Painel SGQ · CRCO — js/kpis.js (0.12.0: o app.js foi dividido por página; tudo continua no mesmo escopo global, na ordem do index.html) */
-(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/kpis.js']='0.35.1';
+(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/kpis.js']='0.36.0';
   function compLabel(m){ var p=m.split('-'); return p[1]+'. '+MES_C[+p[1]-1]+'/'+p[0]; }
   function evidLabel(m){ var p=m.split('-'); return MES_C[+p[1]-1]+' '+p[0]; }
   function mesAnt(m){ var p=m.split('-').map(Number); p[1]--; if(!p[1]){ p[1]=12; p[0]--; } return p[0]+'-'+(p[1]<10?'0':'')+p[1]; }
@@ -37,6 +37,23 @@
     return {mes:mes, periodo:per?per[1]+'/'+per[2]+'/'+per[3]+' a '+per[4]+'/'+per[5]+'/'+per[6]:'', arquivo:nomeArq, headcount:ks.length, jornada:jornada,
       hAus:Math.round(hAus*100)/100, hLeg:Math.round(hLeg*100)/100, prev:ks.length*jornada, pessoas:pessoas, em:new Date().toISOString()};
   }
+  // 0.36.0: KPI-09 pelo VHL · Índices de Equipe (aba "Índices de Equipe": Usuário, IM, IT, IA, IE, SCORE; uma linha por colaborador).
+  // O IA (índice de absenteísmo, em %) é lido como está no VHL; o KPI-09 do mês é a média do IA da equipe. Os outros índices e o SCORE não são usados.
+  function k9VhlLer(rows, nomeArq){
+    var hi=-1, cU=-1, cA=-1;
+    for (var i=0;i<Math.min(rows.length,10)&&hi<0;i++){ var r=(rows[i]||[]).map(function(c){ return c==null?'':Motor.semAcento(String(c)).trim(); });
+      var u=r.indexOf('usuario'), a=r.indexOf('ia'); if (u>=0&&a>=0&&r.indexOf('score')>=0){ hi=i; cU=u; cA=a; } }
+    if (hi<0) return null;
+    var pessoas=[];
+    rows.slice(hi+1).forEach(function(r){ var n=r&&r[cU], v=r&&r[cA]; if (n==null||!String(n).trim()) return;
+      v=typeof v==='number'?v:numIn(v==null?'':String(v).replace('%','')); if (v==null||isNaN(v)) return;
+      pessoas.push({mat:'', nome:String(n).trim(), ia:Math.round(v*100)/100, h:0, hl:0, comp:'IA '+numBR(v)+'%'}); });
+    if (!pessoas.length) return null;
+    var soma=pessoas.reduce(function(s,p){ return s+p.ia; },0), md=Math.round(soma/pessoas.length*100)/100;
+    var dt=String(nomeArq||'').match(/(\d{4})-(\d{2})-(\d{2})(?:-(\d{2})-(\d{2}))?/);
+    return {fonte:'vhl', mes:null, mesSug:dt?mesAnt(dt[1]+'-'+dt[2]):null, exportadoEm:dt?dt[3]+'/'+dt[2]+'/'+dt[1]:'', periodo:'', arquivo:nomeArq, headcount:pessoas.length, jornada:null,
+      iaMedia:md, hAus:0, hLeg:0, prev:0, pessoas:pessoas, em:new Date().toISOString()};
+  }
 
 
   // valores de cada KPI no mês: {n,d,r,fonte,txt,aviso}
@@ -70,6 +87,9 @@
       aplicarTri7(); var s=resumo(state.docs[m].atos), xT=cancSoTri7Mes(m,true);
       if (K.auto==='k2') o={n:s.dentro, d:s.n, fonte:'Painel · 20 d.u. (retorno + 5)', txt:s.dentro+' de '+s.n+' atos RI registrados no mês concluídos dentro do prazo legal (20 dias úteis — art. 205 c/c art. 9º, §1º, da Lei 6.015/73; com reingresso, 5 dias úteis após o retorno — art. 188, §1º, III)'+(s.J?', incluindo '+s.J+' com prazo especial justificado':'')+'. Mediana de '+numBR(s.medB,1)+' dias úteis do ingresso ao registro. Pesquisas qualificadas, Informação Verbal - Visualização de Matrícula e protocolos cancelados ficam fora da base.'};
       else o={n:s.N+xT.length, d:s.total+xT.length, fonte:'Painel · cancelados (VHL + Tri7)', txt:(s.N+xT.length)+' de '+(s.total+xT.length)+' protocolos do mês não chegaram ao registro (cancelamento por decurso do prazo após exigência não cumprida, desistência ou devolução)'+(xT.length?', incluindo '+xT.length+' cancelado'+(xT.length>1?'s':'')+' no Tri7 e ainda sem finalização no VHL':'')+'.'};
+    } else if (K.auto==='k9' && state.k9[m] && state.k9[m].fonte==='vhl'){
+      var kv=state.k9[m], aus=kv.pessoas.filter(function(p){ return p.ia>0; }), mx=aus.reduce(function(s,p){ return p.ia>s?p.ia:s; },0);
+      o={n:kv.iaMedia, d:100, fonte:'VHL · Índices de Equipe (IA)'+(kv.exportadoEm?' exportado em '+kv.exportadoEm:''), txt:'Índice de absenteísmo (IA) médio de '+numBR(kv.iaMedia)+'% nos '+kv.headcount+' colaboradores do VHL (Índices de Equipe). '+(aus.length?aus.length+' colaborador(es) com ausência no período; maior índice individual de '+numBR(mx)+'%.':'Nenhum colaborador com ausência no período.')};
     } else if (K.auto==='k9' && state.k9[m]){
       var k=state.k9[m], pic=k.pessoas.filter(function(p){return p.h>=28;}).length;
       o={n:k.hAus, d:k.prev, fonte:'Rel. Eventos '+(k.periodo||''), txt:'Ausência gerenciável de '+numBR(k.hAus)+' h (atestados e faltas abonadas) sobre jornada prevista de '+numBR(k.prev,0)+' h ('+k.headcount+' colaboradores × '+k.jornada+' h).'+(k.hLeg?' Afastamento legal (licença) de '+numBR(k.hLeg)+' h rastreado à parte, fora da meta.':'')+(pic?' '+pic+' colaborador(es) com pico ≥ 28 h no mês.':' Sem pico individual ≥ 28 h no mês.')};
@@ -139,7 +159,7 @@
     if (o&&o.lancado) nota.push('Lançado antes no ANOREG+: '+numBR(o.lancado[0])+' / '+numBR(o.lancado[1]));
     if (o&&o.aviso) nota.push('<span class="lc-warn">'+esc(o.aviso)+'</span>');
     if (sit==='Não atende' && K.taxa){ var p=kpiValor(K.id,mesAnt(m)), ps=kpiSituacao(K,p); nota.push('<span class="lc-bad">'+(ps==='Não atende'?'2º mês seguido fora da meta → abrir NC (CRT-SGQ-001).':'1º mês fora da meta → registrar a análise da causa.')+'</span>'); }
-    if (!o) nota.push(K.auto==='k9'?'Importe o Rel. Eventos de Apuração por Período deste mês.':K.auto&&K.auto!=='k8'?'Sem dados do painel para este mês.':'Preencha os números acima.');
+    if (!o) nota.push(K.auto==='k9'?'Importe a planilha Índices de Equipe do VHL deste mês (coluna IA).':K.auto&&K.auto!=='k8'?'Sem dados do painel para este mês.':'Preencha os números acima.');
     return {html:h+'<div class="lc-nota">'+nota.join(' · ')+'</div>', txt:txt, sit:sit};
   }
   function cardEntrada(K,m){
@@ -184,8 +204,14 @@
     // destaques do KPI-09 (só na tela)
     var k9=state.k9[m];
     if (k9){
-      var hist={}; Object.keys(state.k9).sort().forEach(function(x){ state.k9[x].pessoas.forEach(function(p){ if (p.h>0){ var q=hist[p.mat]=hist[p.mat]||{nome:p.nome,meses:[],h:0}; q.meses.push(compLabel(x).slice(4)); q.h+=p.h; } }); });
+      var hist={}; Object.keys(state.k9).sort().forEach(function(x){ state.k9[x].pessoas.forEach(function(p){ if (p.h>0||p.ia>0){ var ch=p.mat||pesNorm(p.nome), q=hist[ch]=hist[ch]||{nome:p.nome,meses:[],h:0}; q.meses.push(compLabel(x).slice(4)); q.h+=p.h; } }); });
       var rec=Object.keys(hist).filter(function(k){ return hist[k].meses.length>=3; }).map(function(k){ return hist[k]; });
+      if (k9.fonte==='vhl'){ var hk=function(p){ return p.mat||pesNorm(p.nome); };
+        h+='<details class="lc-det"><summary>KPI-09 · destaques para o gestor (não vão para o ANOREG+)</summary><div class="hint" style="margin:8px 0">VHL · Índices de Equipe · arquivo '+esc(k9.arquivo)+' · KPI-09 = média do IA dos '+k9.headcount+' colaboradores.</div>'+
+          '<div class="tbl-wrap"><table><thead><tr><th>Colaborador</th><th>IA (absenteísmo)</th></tr></thead><tbody>'+
+          k9.pessoas.filter(function(p){ return p.ia>0; }).sort(function(a,b){ return b.ia-a.ia; }).map(function(p){ return '<tr><td>'+esc(p.nome)+(hist[hk(p)]&&hist[hk(p)].meses.length>=3?' <span class="chip">recorrente</span>':'')+'</td><td>'+numBR(p.ia)+'%</td></tr>'; }).join('')+'</tbody></table></div>'+
+          '<p class="hint">Só aparece quem teve IA acima de zero. Recorrente = ausência em 3+ meses importados ('+rec.length+(rec.length?': '+rec.map(function(r){return esc(r.nome)+' ('+r.meses.join(', ')+')';}).join('; '):'')+').</p></details>';
+        el.innerHTML=h; return; }
       var pic=k9.pessoas.filter(function(p){ return p.h>=28; }), lic=k9.pessoas.filter(function(p){ return p.hl>0; });
       h+='<details class="lc-det"><summary>KPI-09 · destaques para o gestor (não vão para o ANOREG+)</summary><div class="hint" style="margin:8px 0">Período '+esc(k9.periodo)+' · arquivo '+esc(k9.arquivo)+' · jornada pela mediana do relatório.</div>'+
         '<div class="tbl-wrap"><table><thead><tr><th>Colaborador</th><th>Ausência gerenciável</th><th>Licença</th><th>Composição</th></tr></thead><tbody>'+
