@@ -2,7 +2,7 @@
  * Monta, com os mesmos números da Ficha da pessoa, a folha de 1 página do POP-SGQ-FDB-001 (proposta de 9 blocos):
  * fatos do período, comparados só com a faixa da própria função; sem ranking, sem saúde, sem remuneração.
  * Nada é gravado: abre uma janela de impressão. O gestor completa à mão os blocos 8 e 9. */
-(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/folha.js']='0.37.0';
+(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/folha.js']='0.37.1';
 
   // A nota entra como contexto no bloco "Tempo de trabalho" (decisão da gestão pendente: pôr false tira a nota da folha)
   var FOLHA_NOTA=true;

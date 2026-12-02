@@ -1,8 +1,8 @@
-/* Painel SGQ · CRCO — js/vhl.js (0.37.0: Meus painéis importa o JSON de um dashboard do VHL)
+/* Painel SGQ · CRCO — js/vhl.js (0.37.0: Meus painéis importa o JSON de um dashboard do VHL; 0.37.1: nome do painel = nome da aba, sem nome de pessoa)
  * Cada aba do JSON vira um painel; cada widget vira um cartão montado com os dados que o painel já importa.
  * O JSON não traz dados nem nomes: os filtros vêm com códigos numéricos do VHL, que ganham nome na tabela
  * "Códigos do VHL" (config/vhlcodigos). Cada cartão leva um selo: igual ao VHL, aproximado ou não reproduzível. */
-(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/vhl.js']='0.37.0';
+(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/vhl.js']='0.37.1';
   // tipos de código do VHL → nome na tela e campo do painel (por fonte)
   var VHL_TIPOS={usuario:'Usuários', tipoDocumento:'Tipos de documento', natureza:'Naturezas', etapa:'Etapas', fila:'Filas de atendimento', erro:'Justificativas (erros)', grupoErro:'Grupos de inconformidade'};
   var VHL_ORDEM=['usuario','tipoDocumento','natureza','etapa','fila','erro','grupoErro'];
@@ -48,7 +48,7 @@
     return '<span class="pn-base">'+h+'</span>'; }
   function pnVhlRodape(c){ if (!c.vhl) return ''; var mot=(c.vhl.mot||[]).slice(), fl=vhlFaltam(c);
     if (fl.length&&c.vhl.selo!=='nao') mot.unshift(fl.length+' código(s) do VHL sem nome ('+fl.slice(0,6).map(function(x){ return (VHL_TIPOS[x.k]||x.k).toLowerCase()+' '+x.id; }).join(', ')+(fl.length>6?'…':'')+'). Dê nome em "Códigos do VHL"; até lá o número tende a sair maior que no VHL.');
-    return '<p class="pn-nota">Importado do VHL ('+esc(c.vhl.arq||'')+(c.vhl.aba?' · '+esc(c.vhl.aba):'')+')'+(mot.length?': '+esc(mot.join(' ')):'.')+'</p>'; }
+    return '<p class="pn-nota">Importado do VHL'+(c.vhl.aba?' (aba '+esc(c.vhl.aba)+')':'')+(mot.length?': '+esc(mot.join(' ')):'.')+'</p>'; }
   function pnVhlDescr(c){ if (!c.vhl) return ''; var cod=(c.vhl.cod||[]).map(function(x){ var n=x.ids.filter(function(id){ return !vhlNome(x.k,id); }).length; return (VHL_TIPOS[x.k]||x.k)+' ('+x.ids.length+' código'+(x.ids.length>1?'s':'')+(n?', '+n+' sem nome':'')+')'; });
     return cod.length?' · filtros do VHL: '+esc(cod.join('; ')):''; }
 
@@ -98,18 +98,26 @@
     if (selo==='igual'&&(per.t==='hoje'||mot.some(function(x){ return /corta o período/.test(x); }))) selo='aprox';
     var ct=(w.options||{}).chartType, fmt=w.view==='table'||ct==='table'?'tabela':!g1?'numero':g1==='mes'?'linha':'barras';
     return {id:'c'+Date.now().toString(36)+Math.random().toString(36).slice(2,6), titulo:String(w.title||mod||'Cartão').slice(0,120), f:f, m:m, filtros:filtros, g1:g1, g2:g1?g2:'', periodo:'vhl', fmt:fmt, fmtAuto:false, largo:+w.width>=8,
-      vhl:{mod:mod, selo:selo, mot:mot, cod:cod, per:per, arq:arq, aba:aba}}; }
+      vhl:{mod:mod, selo:selo, mot:mot, cod:cod, per:per, aba:aba}}; }
+  // 0.37.1: gráfico de uma pessoa só cujo título é um nome próprio (ex.: Home Office) → "Colaborador N" (LGPD)
+  function vhlTituloPessoa(w){ var M=(w.filters||{}).multiple||{}, t=String(w.title||'').trim();
+    return vhlArr(M.usuario).length===1 && /^[A-ZÀ-Ý][a-zà-ÿ]+( [A-ZÀ-Ý][a-zà-ÿ]+){0,2}$/.test(t); }
   function vhlFimDeMes(iso){ var p=String(iso).slice(0,10).split('-').map(Number); if (p.length<3) return false; return new Date(Date.UTC(p[0],p[1],0)).getUTCDate()===p[2]; }
+  // 0.37.1: o nome do painel é o da aba do VHL (o nome do arquivo costuma ter nome de pessoa e fica de fora)
   function vhlConverter(json, arq){ if (!json||!Array.isArray(json.paineis)) throw new Error('"'+arq+'" não parece um dashboard exportado do VHL (falta a lista "paineis").');
-    return json.paineis.filter(function(p){ return p&&(p.widgets||[]).length; }).map(function(p){ return {nome:String(arq+' · '+(p.nome||'aba')).slice(0,80), cards:p.widgets.map(function(w){ return vhlCartao(w, arq, p.nome||''); })}; }); }
+    return json.paineis.filter(function(p){ return p&&(p.widgets||[]).length; }).map(function(p){ var aba=String(p.nome||'Aba do VHL').trim().slice(0,70), n=0;
+      return {nome:aba, cards:p.widgets.map(function(w){ var c=vhlCartao(w, arq, aba); if (vhlTituloPessoa(w)) c.titulo='Colaborador '+(++n); return c; })}; }); }
+  // abas de mesmo nome (em arquivos diferentes ou já existentes) ganham "(2)", "(3)"…
+  function vhlNomesUnicos(Ps){ var usados={}; pnLista0().forEach(function(p){ usados[String(p.nome).toLowerCase()]=1; });
+    Ps.forEach(function(p){ var b=p.nome, nm=b, i=1; while (usados[nm.toLowerCase()]) nm=b+' ('+(++i)+')'; usados[nm.toLowerCase()]=1; p.nome=nm; }); return Ps; }
   window.vhlConverter=vhlConverter; // usado no teste automático
 
   function vhlImportar(files){
     var L=[].slice.call(files||[]); if (!L.length) return;
     Promise.all(L.map(function(fl){ return fl.text().then(function(t){ var arq=fl.name.replace(/\.json$/i,''); return vhlConverter(JSON.parse(t), arq); }); })).then(function(R){
-      var Ps=[].concat.apply([],R), cs=[].concat.apply([],Ps.map(function(p){ return p.cards; })), n={igual:0, aprox:0, nao:0}; cs.forEach(function(c){ n[c.vhl.selo]++; });
+      var Ps=vhlNomesUnicos([].concat.apply([],R)), cs=[].concat.apply([],Ps.map(function(p){ return p.cards; })), n={igual:0, aprox:0, nao:0}; cs.forEach(function(c){ n[c.vhl.selo]++; });
       if (!Ps.length){ toast('Nenhuma aba com gráficos nesse arquivo'); return; }
-      return dlgConfirmar('Criar '+Ps.length+' painel(is) com '+cs.length+' cartões?\n\n'+n.igual+' igual(is) ao VHL · '+n.aprox+' aproximado(s) · '+n.nao+' não reproduzível(is).\n\nOs painéis atuais não mudam. Depois, dê nome aos códigos do VHL em "Códigos do VHL".',{titulo:'Importar dashboard do VHL', ok:'Criar painéis'}).then(function(ok){ if (!ok) return;
+      return dlgConfirmar('Criar '+Ps.length+' painel(is) com '+cs.length+' cartões?\n\n'+n.igual+' igual(is) ao VHL · '+n.aprox+' aproximado(s) · '+n.nao+' não reproduzível(is).\n\nCada painel leva o nome da aba do VHL ('+Ps.slice(0,4).map(function(p){ return p.nome; }).join(', ')+(Ps.length>4?'…':'')+'). Os painéis atuais não mudam.',{titulo:'Importar dashboard do VHL', ok:'Criar painéis'}).then(function(ok){ if (!ok) return;
         var base=pnLista0().length, pr=null; Ps.forEach(function(p,i){ var id='p'+Date.now().toString(36)+i; pnSalvar({id:id, nome:p.nome, ordem:base+i, cards:p.cards, origem:'vhl'}); if (!pr) pr=id; });
         state.pnSel=pr; state.pnEd=null; renderPn(); toast(Ps.length+' painel(is) criado(s) a partir do VHL'); });
     }).catch(function(e){ toast('Não consegui ler o JSON: '+(e.message||e),'erro'); });
@@ -119,6 +127,16 @@
   function vhlBotoes(){ if (!podeEscrever) return ''; var n=vhlNFaltam(), tem=Object.keys(vhlUsados()).length;
     return '<button type="button" class="btn sm" data-vhlimp="1" id="pnBtnVhl" title="Cada aba do dashboard vira um painel">Importar do VHL (.json)</button>'+
       (tem?'<button type="button" class="btn sm'+(n?' primary':'')+'" data-vhlcod="1" id="pnBtnCod"'+(state.vhlCodAberto?' aria-expanded="true"':' aria-expanded="false"')+'>Códigos do VHL'+(n?' ('+n+' sem nome)':'')+'</button>':''); }
+  // 0.37.1: painéis importados na 0.37.0 levavam o nome do arquivo (com nome de pessoa): ficam só com o nome da aba
+  function vhlCorrigirAntigos(){ if (!podeEscrever||state._vhlCorr) return; var L=pnLista0().filter(function(p){ return p.origem==='vhl'&&(String(p.nome).indexOf(' · ')>0||(p.cards||[]).some(function(c){ return c.vhl&&c.vhl.arq!=null; })); }); if (!L.length) return; state._vhlCorr=true;
+    var novos=L.map(function(p){ var Q=pnClone(p), i=Q.nome.indexOf(' · '); if (i>0) Q.nome=Q.nome.slice(i+3); var n=0;
+      Q.cards.forEach(function(c){ if (!c.vhl) return; delete c.vhl.arq; var u=(c.vhl.cod||[]).filter(function(x){ return x.k==='usuario'; })[0];
+        if (u&&u.ids.length===1&&/^[A-ZÀ-Ý][a-zà-ÿ]+( [A-ZÀ-Ý][a-zà-ÿ]+){0,2}$/.test(String(c.titulo||'').trim())) c.titulo='Colaborador '+(++n); }); return Q; });
+    var fora={}; L.forEach(function(p){ fora[p.id]=1; }); var usados={}; pnLista0().forEach(function(p){ if (!fora[p.id]) usados[String(p.nome).toLowerCase()]=1; });
+    novos.forEach(function(Q){ var b=Q.nome, nm=b, i=1; while (usados[nm.toLowerCase()]) nm=b+' ('+(++i)+')'; usados[nm.toLowerCase()]=1; Q.nome=nm; pnSalvar(Q); });
+    toast(novos.length+' painel(is) do VHL renomeado(s) com o nome da aba'); }
+  function vhlAjuda(P){ if (!P||!(P.cards||[]).some(function(c){ return c.vhl; })) return '';
+    return '<p class="hint pn-vhlajuda" data-enc="1"><b>Painel importado do VHL.</b> O selo de cada cartão diz se dá para confiar no número: <span class="pill good">igual ao VHL</span> mesmo número; <span class="pill warn">aproximado</span> parecido, e o cartão diz por quê; <span class="pill crit">não reproduzível</span> o painel não tem esse dado. <span class="pill crit">filtro incompleto</span> quer dizer que o gráfico do VHL escolhe pessoas, etapas ou naturezas por número, e o painel ainda não sabe quem é cada número; por isso ele mostra todos. Dar nome aos números em "Códigos do VHL" é <b>opcional</b>: só vale a pena nos cartões que você for usar.</p>'; }
   function vhlSugestoes(k){ var o={}; (VHL_SUGESTAO[k]||[]).forEach(function(z){ pnValores(z[0],z[1]).forEach(function(v){ if (v[0]!=='(vazio)') o[v[0]]=1; }); }); return Object.keys(o).sort(function(a,b){ return a.localeCompare(b,'pt-BR'); }); }
   function vhlCodigosHTML(){ if (!state.vhlCodAberto) return ''; var U=vhlUsados(), ks=VHL_ORDEM.filter(function(k){ return U[k]; });
     var h='<div class="panel pn-vhlcod" id="pnVhlCod"><div class="sub-h">Códigos do VHL</div><p class="hint">O JSON do VHL traz só números. Escreva o nome de cada um <b>exatamente como aparece no painel</b> (a lista sugere os nomes que já existem nos dados). Para descobrir o nome, abra o gráfico no VHL e veja o filtro. Código sem nome não filtra, e o cartão avisa. Vale para todos os painéis importados.</p>';
