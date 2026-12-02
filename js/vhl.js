@@ -1,0 +1,141 @@
+/* Painel SGQ · CRCO — js/vhl.js (0.37.0: Meus painéis importa o JSON de um dashboard do VHL)
+ * Cada aba do JSON vira um painel; cada widget vira um cartão montado com os dados que o painel já importa.
+ * O JSON não traz dados nem nomes: os filtros vêm com códigos numéricos do VHL, que ganham nome na tabela
+ * "Códigos do VHL" (config/vhlcodigos). Cada cartão leva um selo: igual ao VHL, aproximado ou não reproduzível. */
+(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/vhl.js']='0.37.0';
+  // tipos de código do VHL → nome na tela e campo do painel (por fonte)
+  var VHL_TIPOS={usuario:'Usuários', tipoDocumento:'Tipos de documento', natureza:'Naturezas', etapa:'Etapas', fila:'Filas de atendimento', erro:'Justificativas (erros)', grupoErro:'Grupos de inconformidade'};
+  var VHL_ORDEM=['usuario','tipoDocumento','natureza','etapa','fila','erro','grupoErro'];
+  function vhlCampoDe(k, f){ if (k==='tipoDocumento') return f==='inc'?'serventia':f==='docs'?'tipo':null;
+    return {usuario:'pessoa', natureza:'natureza', etapa:'etapa', fila:'fila', erro:'justificativa', grupoErro:'grupoErro'}[k]||null; }
+  // fontes onde procurar os nomes sugeridos para cada tipo de código
+  var VHL_SUGESTAO={usuario:[['inc','pessoa'],['execs','pessoa'],['senhas','pessoa']], tipoDocumento:[['inc','serventia'],['docs','tipo']], natureza:[['inc','natureza'],['atos','natureza'],['docs','natureza']],
+    etapa:[['execs','etapa']], fila:[['senhas','fila']], erro:[['inc','justificativa']], grupoErro:[['inc','grupoErro']]};
+  var VHL_PADRAO={tipoDocumento:{'1':'RI'}};
+  var VHL_SELO={igual:['good','igual ao VHL'], aprox:['warn','aproximado'], nao:['crit','não reproduzível']};
+
+  // ——— tabela de códigos
+  function vhlCod(){ if (!state.vhlCod){ state.vhlCod={map:{}, carregado:false};
+      if (typeof db!=='undefined'&&db&&dbPronto) db.doc('config/vhlcodigos').get().then(function(s){ state.vhlCod={map:s.exists?((s.data()||{}).map||{}):{}, carregado:true}; if (state.aba==='pn') renderPn(); }).catch(function(){ state.vhlCod.carregado=true; }); }
+    return state.vhlCod; }
+  function vhlNome(k, id){ var M=vhlCod().map||{}; var n=(M[k]||{})[String(id)]; if (n==null||n==='') n=(VHL_PADRAO[k]||{})[String(id)]; return n||null; }
+  // filtros que de fato valem no cálculo: os do editor + os códigos do VHL que já têm nome
+  function pnFiltrosEf(c){ var L=(c.filtros||[]).slice(); if (!c.vhl) return L;
+    (c.vhl.cod||[]).forEach(function(x){ var vs=[]; x.ids.forEach(function(id){ var n=vhlNome(x.k,id); if (n&&vs.indexOf(n)<0) vs.push(n); }); if (vs.length&&x.campo) L.push({campo:x.campo, vals:vs}); });
+    return L; }
+  function vhlFaltam(c){ var o=[]; if (!c||!c.vhl) return o; (c.vhl.cod||[]).forEach(function(x){ x.ids.forEach(function(id){ if (!vhlNome(x.k,id)) o.push({k:x.k, id:String(id)}); }); }); return o; }
+  function vhlUsados(){ var o={}; Object.keys(state.pn||{}).forEach(function(pid){ var P=state.pn[pid]; if (!P||P.arquivado) return; (P.cards||[]).forEach(function(c){ if (!c.vhl) return; (c.vhl.cod||[]).forEach(function(x){ var K=o[x.k]=o[x.k]||{}; x.ids.forEach(function(id){ K[String(id)]=(K[String(id)]||0)+1; }); }); }); }); return o; }
+  function vhlNFaltam(){ var U=vhlUsados(), n=0; Object.keys(U).forEach(function(k){ Object.keys(U[k]).forEach(function(id){ if (!vhlNome(k,id)) n++; }); }); return n; }
+
+  // ——— período do VHL (por mês: o painel não corta no meio do mês)
+  function vhlMesesFaixa(c){ var p=(c.vhl||{}).per||{}, h=mesHoje();
+    if (p.t==='anoAtual') return [h.slice(0,4)+'-01', h.slice(0,4)+'-12'];
+    if (p.t==='mesPassado'){ var a=mesAnt(h); return [a,a]; }
+    if (p.t==='mesAtual'||p.t==='hoje') return [h,h];
+    if (p.ini&&p.fim) return [String(p.ini).slice(0,7), String(p.fim).slice(0,7)];
+    return null; }
+  function vhlPerFiltrar(c, f, rows){ if (!c.vhl||c.periodo!=='vhl') return rows; var fx=vhlMesesFaixa(c), fm=pnCampo(f,'mes'); if (!fx||!fm) return rows;
+    return rows.filter(function(r){ var m=fm.get(r); return m&&m>=fx[0]&&m<=fx[1]; }); }
+  function vhlPerTxt(c){ var p=(c.vhl||{}).per||{}, fx=vhlMesesFaixa(c), nm={anoAtual:'ano atual', mesPassado:'mês passado', mesAtual:'mês atual', hoje:'hoje (o painel mostra o mês)', personalizado:'personalizado'}[p.t]||'personalizado';
+    return 'período do VHL: '+nm+(fx?' ('+nomeMes(fx[0])+(fx[1]!==fx[0]?' a '+nomeMes(fx[1]):'')+')':''); }
+
+  // ——— base (sistema de origem) de cada cartão
+  var VHL_BASE={atos:'VHL · exigências conferidas no Tri7', docs:'VHL', execs:'VHL + Tri7', inc:'VHL', cert:'Tri7', senhas:'VHL', trab:'VHL', andam:'Tri7'};
+  function pnBaseDe(f, filtros){ if (f==='execs'){ var s=(filtros||[]).filter(function(x){ return x.campo==='sistema'&&(x.vals||[]).length===1; })[0]; if (s) return s.vals[0]; } return VHL_BASE[f]||'?'; }
+  function pnBaseTxt(c){ var a=pnBaseDe(c.f, pnFiltrosEf(c)), b=c.b?pnBaseDe(c.b.f, c.b.filtros):null; return b&&b!==a?a+' ÷ '+b:a; }
+  function pnCabecalho(c){ var h=c.vhl&&c.vhl.selo==='nao'?'':'<span class="pill mut" title="De qual sistema vem o dado deste cartão">base: '+esc(pnBaseTxt(c))+'</span> ';
+    if (c.vhl){ var S=VHL_SELO[c.vhl.selo]||VHL_SELO.aprox, fl=vhlFaltam(c); h+='<span class="pill '+S[0]+'">'+S[1]+'</span>'+(fl.length&&c.vhl.selo!=='nao'?' <span class="pill crit" title="Há códigos do VHL sem nome: esses filtros ainda não valem">filtro incompleto ('+fl.length+')</span>':''); }
+    return '<span class="pn-base">'+h+'</span>'; }
+  function pnVhlRodape(c){ if (!c.vhl) return ''; var mot=(c.vhl.mot||[]).slice(), fl=vhlFaltam(c);
+    if (fl.length&&c.vhl.selo!=='nao') mot.unshift(fl.length+' código(s) do VHL sem nome ('+fl.slice(0,6).map(function(x){ return (VHL_TIPOS[x.k]||x.k).toLowerCase()+' '+x.id; }).join(', ')+(fl.length>6?'…':'')+'). Dê nome em "Códigos do VHL"; até lá o número tende a sair maior que no VHL.');
+    return '<p class="pn-nota">Importado do VHL ('+esc(c.vhl.arq||'')+(c.vhl.aba?' · '+esc(c.vhl.aba):'')+')'+(mot.length?': '+esc(mot.join(' ')):'.')+'</p>'; }
+  function pnVhlDescr(c){ if (!c.vhl) return ''; var cod=(c.vhl.cod||[]).map(function(x){ var n=x.ids.filter(function(id){ return !vhlNome(x.k,id); }).length; return (VHL_TIPOS[x.k]||x.k)+' ('+x.ids.length+' código'+(x.ids.length>1?'s':'')+(n?', '+n+' sem nome':'')+')'; });
+    return cod.length?' · filtros do VHL: '+esc(cod.join('; ')):''; }
+
+  // ——— conversão de um widget do VHL em cartão
+  function vhlArr(v){ return v==null||v===''?[]:Array.isArray(v)?v:[v]; }
+  function vhlCartao(w, arq, aba){
+    var F=w.filters||{}, I=F.individual||{}, M=F.multiple||{}, mod=w.module, mot=[], selo='aprox', cod=[], filtros=[], f='inc', m={t:'qtd'}, g1='', g2='';
+    var uniq=function(L){ return L.filter(function(x,i){ return L.indexOf(x)===i; }); }, exibir=uniq(vhlArr(M.exibir).concat(vhlArr(I.exibir))), buscar=uniq(vhlArr(M.buscar).concat(vhlArr(I.buscar))), tipos=vhlArr(M.tipoDocumento), usu=vhlArr(M.usuario), dep=vhlArr(M.departamento), ag=I.agrupamento||'';
+    function addCod(k, ids){ ids=vhlArr(ids); if (!ids.length) return; var campo=vhlCampoDe(k,f); if (!campo){ mot.push('O filtro de '+(VHL_TIPOS[k]||k).toLowerCase()+' do VHL não existe nesta fonte e foi ignorado.'); if (selo==='igual') selo='aprox'; return; } cod.push({k:k, campo:campo, ids:ids.map(String)}); }
+    function depto(){ if (!dep.length||usu.length||dep.length>=8) return; mot.push('O VHL filtra por departamento, que o painel não tem: o cartão mostra todos.'); if (selo==='igual') selo='aprox'; }
+    var nao=null;
+    if (mod==='ERRO_EQUIPE'){ f='inc';
+      if (exibir.indexOf('moderados')<0) nao='O painel só importa as inconformidades moderadas (PAINEL-04).';
+      else { selo='igual'; if (exibir.indexOf('pendentes')>=0) mot.push('O VHL soma as pendentes (ainda não moderadas): o mês em curso sai menor no painel; os meses fechados batem.'); }
+      addCod('tipoDocumento',tipos); addCod('usuario',usu); addCod('natureza',M.natureza); addCod('erro',M.erro); if (vhlArr(M.grupoErro).length===1) addCod('grupoErro',M.grupoErro); depto();
+      g1={month:'mes', usuario:'pessoa', natureza:'natureza', erro:'justificativa', tipoDocumento:'serventia'}[ag]||''; }
+    else if (mod==='SENHAS_ATENDIMENTO'||mod==='TEMPOS_ATENDIMENTO'){ f='senhas';
+      mot.push('Mesma fonte do PAINEL-05; ainda não conferido número a número com o VHL.');
+      if (mod==='SENHAS_ATENDIMENTO'){ var at=exibir.indexOf('atendidas')>=0, ge=exibir.indexOf('geradas')>=0, ca=exibir.indexOf('canceladas')>=0;
+        if (at&&!ge&&!ca) filtros.push({campo:'atendida', vals:['Sim']});
+        else if (ca&&!at&&!ge) nao='O painel não separa as senhas canceladas.';
+        else if (exibir.length>1){ g2='atendida'; mot.push('O painel não separa as canceladas: mostra atendidas (Sim) e não atendidas (Não); geradas é a soma das duas.'); } }
+      else { var bq=I.buscar||'espera'; m={t:({media:'media', maximo:'max', minimo:'min'})[I.exibir]||'media', campo:bq==='atendimento'?'atend':'espera'}; }
+      addCod('fila',M.fila); addCod('usuario',usu); depto();
+      g1={month:'mes', fila:'fila', usuario:'pessoa'}[ag]||''; }
+    else if (mod==='PRAZO_DOCUMENTO'||mod==='TEMPO_DOCUMENTO'){
+      var soOutros=tipos.length&&tipos.indexOf(1)<0;
+      if (soOutros){ f='docs'; m={t:'media', campo:'dias'}; addCod('tipoDocumento',tipos); }
+      else { f='atos'; m={t:'media', campo:mod==='TEMPO_DOCUMENTO'?'liq':'bruto'}; if (tipos.length>1) mot.push('O VHL junta outras serventias; este cartão mostra só o RI.'); }
+      mot.push(mod==='TEMPO_DOCUMENTO'?'Tempo médio do VHL comparado com o tempo líquido (com o cartório) do painel, em dias úteis.':'O painel conta o prazo em dias úteis; o VHL pode contar de outro jeito.');
+      addCod('natureza',M.natureza);
+      g1={month:'mes', natureza:'natureza'}[ag]||''; }
+    else if (mod==='PRODUCAO_ETAPA'){ f='execs';
+      if (buscar.indexOf('avancou')<0) nao='O painel só importa as etapas que avançaram (PAINEL-02); as que voltaram não vêm.';
+      else { if (buscar.indexOf('voltou')>=0) mot.push('O VHL soma também as etapas que voltaram; o painel não tem esse dado.'); mot.push('Só entram etapas de documentos já finalizados: o mês em curso sai menor.'); }
+      filtros.push({campo:'sistema', vals:['VHL']});
+      addCod('etapa',M.etapa); addCod('usuario',usu); addCod('natureza',M.natureza); depto();
+      g1={month:'mes', usuario:'pessoa', natureza:'natureza'}[ag]||''; }
+    else if (mod==='DEMANDA_PRODUCAO'){ f='atos';
+      if (exibir.length===1&&exibir[0]==='finalizado'&&(!tipos.length||(tipos.length===1&&tipos[0]===1))){ mot.push('Conta os protocolos do RI finalizados no mês (todas as situações); o VHL pode contar de outro jeito.'); addCod('natureza',M.natureza); g1={month:'mes', natureza:'natureza'}[ag]||''; }
+      else nao='O painel não importa ingressos nem suspensões para os cartões (só os protocolos finalizados do RI).'; }
+    else nao=({INDICES_EQUIPE:'O painel só lê a coluna IA (KPI-09) dos Índices da Equipe.', PERMANENCIA_ETAPA:'Permanência por etapa: veja a página Prazos por etapa (só RI).', DISTRIBUICAO_TEMPO:'O cronômetro do VHL entra pela fonte Tempo de trabalho, mas sem separar documento × atividade.', TAREFAS_ATRIBUIDAS:'Tarefas atribuídas são uma foto do momento no VHL, sem export.'})[mod]||('O módulo '+mod+' do VHL não tem equivalente no painel.');
+    if (nao){ selo='nao'; mot=[nao]; cod=[]; filtros=[]; }
+    var per={t:F.tipoPeriodo||'personalizado', ini:F.inicio||null, fim:F.fim||null};
+    if (per.t==='hoje') mot.push('O VHL mostra só o dia de hoje; o painel mostra o mês.');
+    if (per.t==='personalizado'&&per.ini&&per.fim&&(String(per.ini).slice(8,10)!=='01'||!vhlFimDeMes(per.fim))) mot.push('O VHL corta o período no dia; o painel conta os meses inteiros.');
+    if (selo==='igual'&&(per.t==='hoje'||mot.some(function(x){ return /corta o período/.test(x); }))) selo='aprox';
+    var ct=(w.options||{}).chartType, fmt=w.view==='table'||ct==='table'?'tabela':!g1?'numero':g1==='mes'?'linha':'barras';
+    return {id:'c'+Date.now().toString(36)+Math.random().toString(36).slice(2,6), titulo:String(w.title||mod||'Cartão').slice(0,120), f:f, m:m, filtros:filtros, g1:g1, g2:g1?g2:'', periodo:'vhl', fmt:fmt, fmtAuto:false, largo:+w.width>=8,
+      vhl:{mod:mod, selo:selo, mot:mot, cod:cod, per:per, arq:arq, aba:aba}}; }
+  function vhlFimDeMes(iso){ var p=String(iso).slice(0,10).split('-').map(Number); if (p.length<3) return false; return new Date(Date.UTC(p[0],p[1],0)).getUTCDate()===p[2]; }
+  function vhlConverter(json, arq){ if (!json||!Array.isArray(json.paineis)) throw new Error('"'+arq+'" não parece um dashboard exportado do VHL (falta a lista "paineis").');
+    return json.paineis.filter(function(p){ return p&&(p.widgets||[]).length; }).map(function(p){ return {nome:String(arq+' · '+(p.nome||'aba')).slice(0,80), cards:p.widgets.map(function(w){ return vhlCartao(w, arq, p.nome||''); })}; }); }
+  window.vhlConverter=vhlConverter; // usado no teste automático
+
+  function vhlImportar(files){
+    var L=[].slice.call(files||[]); if (!L.length) return;
+    Promise.all(L.map(function(fl){ return fl.text().then(function(t){ var arq=fl.name.replace(/\.json$/i,''); return vhlConverter(JSON.parse(t), arq); }); })).then(function(R){
+      var Ps=[].concat.apply([],R), cs=[].concat.apply([],Ps.map(function(p){ return p.cards; })), n={igual:0, aprox:0, nao:0}; cs.forEach(function(c){ n[c.vhl.selo]++; });
+      if (!Ps.length){ toast('Nenhuma aba com gráficos nesse arquivo'); return; }
+      return dlgConfirmar('Criar '+Ps.length+' painel(is) com '+cs.length+' cartões?\n\n'+n.igual+' igual(is) ao VHL · '+n.aprox+' aproximado(s) · '+n.nao+' não reproduzível(is).\n\nOs painéis atuais não mudam. Depois, dê nome aos códigos do VHL em "Códigos do VHL".',{titulo:'Importar dashboard do VHL', ok:'Criar painéis'}).then(function(ok){ if (!ok) return;
+        var base=pnLista0().length, pr=null; Ps.forEach(function(p,i){ var id='p'+Date.now().toString(36)+i; pnSalvar({id:id, nome:p.nome, ordem:base+i, cards:p.cards, origem:'vhl'}); if (!pr) pr=id; });
+        state.pnSel=pr; state.pnEd=null; renderPn(); toast(Ps.length+' painel(is) criado(s) a partir do VHL'); });
+    }).catch(function(e){ toast('Não consegui ler o JSON: '+(e.message||e),'erro'); });
+  }
+
+  // ——— tela "Códigos do VHL"
+  function vhlBotoes(){ if (!podeEscrever) return ''; var n=vhlNFaltam(), tem=Object.keys(vhlUsados()).length;
+    return '<button type="button" class="btn sm" data-vhlimp="1" id="pnBtnVhl" title="Cada aba do dashboard vira um painel">Importar do VHL (.json)</button>'+
+      (tem?'<button type="button" class="btn sm'+(n?' primary':'')+'" data-vhlcod="1" id="pnBtnCod"'+(state.vhlCodAberto?' aria-expanded="true"':' aria-expanded="false"')+'>Códigos do VHL'+(n?' ('+n+' sem nome)':'')+'</button>':''); }
+  function vhlSugestoes(k){ var o={}; (VHL_SUGESTAO[k]||[]).forEach(function(z){ pnValores(z[0],z[1]).forEach(function(v){ if (v[0]!=='(vazio)') o[v[0]]=1; }); }); return Object.keys(o).sort(function(a,b){ return a.localeCompare(b,'pt-BR'); }); }
+  function vhlCodigosHTML(){ if (!state.vhlCodAberto) return ''; var U=vhlUsados(), ks=VHL_ORDEM.filter(function(k){ return U[k]; });
+    var h='<div class="panel pn-vhlcod" id="pnVhlCod"><div class="sub-h">Códigos do VHL</div><p class="hint">O JSON do VHL traz só números. Escreva o nome de cada um <b>exatamente como aparece no painel</b> (a lista sugere os nomes que já existem nos dados). Para descobrir o nome, abra o gráfico no VHL e veja o filtro. Código sem nome não filtra, e o cartão avisa. Vale para todos os painéis importados.</p>';
+    if (!ks.length) return h+'<p class="hint">Nenhum painel importado usa códigos.</p></div>';
+    ks.forEach(function(k){ var ids=Object.keys(U[k]).sort(function(a,b){ return +a-+b; }), sug=vhlSugestoes(k), dl='vhlDl_'+k;
+      h+='<details'+(ids.some(function(id){ return !vhlNome(k,id); })?' open':'')+'><summary><b>'+esc(VHL_TIPOS[k])+'</b> <span class="mut">'+ids.length+' código(s) · '+ids.filter(function(id){ return !vhlNome(k,id); }).length+' sem nome</span></summary><datalist id="'+dl+'">'+sug.map(function(s){ return '<option value="'+esc(s)+'">'; }).join('')+'</datalist>'+
+        '<div class="tbl-wrap"><table class="tleft"><thead><tr><th>Código</th><th>Nome no painel</th><th>Usado em</th></tr></thead><tbody>'+
+        ids.map(function(id){ var v=vhlNome(k,id)||''; return '<tr><td>'+esc(id)+'</td><td><input type="text" class="mini" list="'+dl+'" data-vhlk="'+k+'" data-vhlid="'+esc(id)+'" value="'+esc(v)+'" aria-label="Nome do código '+esc(id)+' ('+esc(VHL_TIPOS[k])+')"'+(v&&sug.indexOf(v)<0?' title="Esse nome não aparece nos dados carregados"':'')+'>'+(v&&sug.length&&sug.indexOf(v)<0?' <span class="pill warn">não está nos dados</span>':'')+'</td><td class="n mut">'+U[k][id]+' cartão(ões)</td></tr>'; }).join('')+'</tbody></table></div></details>'; });
+    return h+'<div class="search"><button type="button" class="btn primary sm" data-vhlcodsalvar="1" id="pnVhlCodSalvar">Salvar nomes</button><button type="button" class="btn sm" data-vhlcod="1">Fechar</button></div></div>'; }
+  function vhlCodSalvar(){ var M=JSON.parse(JSON.stringify(vhlCod().map||{}));
+    [].forEach.call(document.querySelectorAll('#pnVhlCod input[data-vhlk]'),function(i){ var k=i.dataset.vhlk, id=i.dataset.vhlid, v=String(i.value||'').trim(); M[k]=M[k]||{}; if (v) M[k][id]=v; else delete M[k][id]; });
+    state.vhlCod={map:M, carregado:true}; if (typeof db!=='undefined'&&db&&dbPronto&&podeEscrever) db.doc('config/vhlcodigos').set({map:M, em:new Date().toISOString(), por:nomeUsuario()}).catch(function(){ toast('Não consegui salvar os códigos','erro'); });
+    renderPn(); toast('Códigos do VHL salvos'); }
+
+  document.addEventListener('click',function(e){ var t=e.target&&e.target.closest&&e.target.closest('#tabPn [data-vhlimp],#tabPn [data-vhlcod],#tabPn [data-vhlcodsalvar]'); if (!t) return;
+    if (t.dataset.vhlimp){ var i=$('pnVhlArq'); if (!i){ i=document.createElement('input'); i.type='file'; i.id='pnVhlArq'; i.accept='.json,application/json'; i.multiple=true; i.hidden=true; document.body.appendChild(i); } i.value=''; i.click(); }
+    else if (t.dataset.vhlcodsalvar) vhlCodSalvar();
+    else if (t.dataset.vhlcod){ state.vhlCodAberto=!state.vhlCodAberto; renderPn(); var p=$('pnVhlCod'); if (p&&p.scrollIntoView) p.scrollIntoView({block:'nearest'}); }
+    e.stopPropagation(); }, true);
+  document.addEventListener('change',function(e){ var t=e.target; if (t&&t.id==='pnVhlArq') vhlImportar(t.files); });
