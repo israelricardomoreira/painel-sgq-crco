@@ -1,7 +1,7 @@
-/* Painel SGQ · CRCO — js/construtor.js (0.19.0: Meus painéis — construtor de cartões no estilo das ferramentas de BI)
+/* Painel SGQ · CRCO — js/construtor.js (0.19.0: Meus painéis — construtor de cartões no estilo das ferramentas de BI; 0.37.0: importa o JSON do VHL, ver js/vhl.js)
  * Cada cartão é uma "pergunta": fonte → filtros → medida (ou taxa A ÷ B) → agrupar por (até 2) → formato.
  * Os painéis ficam no banco (coleção paineis): versões novas do painel não apagam nada, e entram no backup. */
-(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/construtor.js']='0.36.2';
+(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/construtor.js']='0.37.0';
   var PN_DOW=['Domingo','Segunda','Terça','Quarta','Quinta','Sexta','Sábado'];
   function pnDow(iso){ if (!iso) return null; var p=String(iso).slice(0,10).split('-').map(Number); return PN_DOW[new Date(Date.UTC(p[0],p[1]-1,p[2])).getUTCDay()]; }
   function pnMesIso(iso){ return iso?String(iso).slice(0,7):null; }
@@ -21,11 +21,11 @@
     execs:{nome:'Execuções de etapa (quem fez o quê)', lista:'pnExec', dica:'VHL (etapas) e Tri7 (andamentos e certidões), no mês da execução; funções da Configuração.',
       linhas:function(){ return eqExecs(); },
       campos:[['mes','Mês','cat',function(x){ return x.m; }],['pessoa','Pessoa','cat',function(x){ return x.nome; }],['funcao','Função','cat',function(x){ return x.fn; }],['setor','Setor','cat',function(x){ return x.setor; }],['natureza','Natureza','cat',function(x){ return x.nat; }],
-        ['sistema','Sistema','cat',function(x){ return x.src; }],['dow','Dia da semana','cat',function(x){ return pnDow(x.d); }],['pz','Tempo na etapa','num',function(x){ return x.pz; },'d.u.']]},
+        ['sistema','Sistema','cat',function(x){ return x.src; }],['etapa','Etapa','cat',function(x){ return x.raw; }],['dow','Dia da semana','cat',function(x){ return pnDow(x.d); }],['pz','Tempo na etapa','num',function(x){ return x.pz; },'d.u.']]},
     inc:{nome:'Inconformidades', lista:'inc', dica:'PAINEL-04, no mês do registro da inconformidade.',
       linhas:function(){ return incTodos(); },
       campos:[['mes','Mês','cat',function(r){ return pnMesIso(r.d); }],['pessoa','Pessoa','cat',function(r){ return pnPessoa(r.r); }],['tipoErro','Tipo de erro','cat',function(r){ return catDe(r); }],['grupoErro','Interno × externo','cat',function(r){ return grupoDe(r)==='E'?'Externo':'Interno'; }],
-        ['serventia','Serventia','cat',function(r){ return r.t; }],['natureza','Natureza','cat',function(r){ return r.n; }],['dow','Dia da semana','cat',function(r){ return pnDow(r.d); }]]},
+        ['serventia','Serventia','cat',function(r){ return r.t; }],['natureza','Natureza','cat',function(r){ return r.n; }],['justificativa','Justificativa','cat',function(r){ return r.j||null; }],['dow','Dia da semana','cat',function(r){ return pnDow(r.d); }]]},
     cert:{nome:'Certidões (Tri7)', lista:'cert', dica:'Pedidos de certidão, no mês do pedido; prazo em horas úteis do expediente.',
       linhas:function(){ var o=[]; Object.keys(state.cert).forEach(function(m){ o=o.concat(state.cert[m].recs); }); return certCalc(o); },
       campos:[['mes','Mês','cat',function(c){ return c.mes; }],['pessoa','Pessoa','cat',function(c){ return c.u?pnPessoa(nomeLogin(c.u)):null; }],['tipoCert','Tipo','cat',function(c){ return c.tipo; }],['origem','Origem','cat',function(c){ return c.origem; }],
@@ -84,10 +84,10 @@
   function pnOrdemChaves(id, ks, val){ if (id==='mes') return ks.sort(); if (id==='dow') return ks.sort(function(a,b){ var o=['Segunda','Terça','Quarta','Quinta','Sexta','Sábado','Domingo']; return o.indexOf(a)-o.indexOf(b); }); if (id==='hora') return ks.sort();
     return ks.sort(function(a,b){ return (val?(val(b)||0)-(val(a)||0):0) || String(a).localeCompare(String(b),'pt-BR'); }); }
   // resultado de um cartão: {k1:[...], k2:[...], v(k1,k2), n(k1,k2), rows(k1,k2), total, un}
-  function pnPer(c){ return c.periodo==='todos'||(c.g1==='mes'&&c.periodo!=='topo')?'todos':'topo'; }
+  function pnPer(c){ return c.periodo==='vhl'||c.periodo==='todos'||(c.g1==='mes'&&c.periodo!=='topo')?'todos':'topo'; }
   function pnCalc(c){
     var per=pnPer(c), eixo=c.b&&c.bModo==='eixo', fator=c.b&&c.bPct?100:1;
-    var A=pnFiltrar(c.f, c.filtros, per), B=c.b?pnFiltrar(c.b.f, c.b.filtros, per):null;
+    var A=vhlPerFiltrar(c, c.f, pnFiltrar(c.f, pnFiltrosEf(c), per)), B=c.b?pnFiltrar(c.b.f, c.b.filtros, per):null;
     var g1=c.g1?pnCampo(c.f,c.g1):null, g2=c.g2?pnCampo(c.f,c.g2):null, g1b=c.b&&c.g1?pnCampo(c.b.f,c.g1):null, g2b=c.b&&c.g2?pnCampo(c.b.f,c.g2):null;
     function chave(g,r){ if (!g) return '_'; var v=g.get(r); return v==null?'(vazio)':String(v); }
     function agrupar(rows, ga, gb){ var o={}, o1={}; rows.forEach(function(r){ var a=chave(ga,r), b=chave(gb,r); var x=o[a]=o[a]||{}; (x[b]=x[b]||[]).push(r); (o1[a]=o1[a]||[]).push(r); }); return {c:o, g:o1}; }
@@ -149,6 +149,7 @@
   function pnRolavel(h){ return h.replace(/<div class="tbl-wrap"/g,'<div class="tbl-wrap" tabindex="0" role="region" aria-label="Tabela do cartão (role para ver tudo)"'); }
   function pnDesenho(c){
     var F=PN_FONTES[c.f]; if (!F) return '<div class="gm-vazio">Fonte desconhecida</div>';
+    if (c.vhl&&c.vhl.selo==='nao') return '<div class="gm-vazio">Não reproduzível no painel. '+esc((c.vhl.mot||[])[0]||'')+'</div>'; // 0.37.0
     var R=pnCalc(c), fmt=pnSugerir(c), un=R.un, h='';
     if (fmt==='numero'||!c.g1){ var ok=pnMetaOk(c,R.total);
       h='<div class="pn-num"><b>'+pnFmtV(R.total,un)+'</b>'+(ok!=null?'<span class="pill '+(ok?'good':'crit')+'">'+(ok?'atende a meta':'fora da meta')+' ('+(c.meta.bom==='acima'?'≥ ':'≤ ')+pnFmtV(+c.meta.v,un)+')</span>':'')+'<small>'+(R.totB!=null?pnFmtV(R.totA,'')+' ÷ '+pnFmtV(R.totB,'')+' · '+R.nA.toLocaleString('pt-BR')+' registros em A, '+R.nB.toLocaleString('pt-BR')+' em B':R.nA.toLocaleString('pt-BR')+((c.m||{}).t==='distintos'?' registros':' casos')+(R.nB!=null?' · base '+R.nB.toLocaleString('pt-BR'):''))+'</small></div>'; }
@@ -173,7 +174,7 @@
     var med=(PN_MED[M.t]||'')+(M.t==='pct'&&cm?' "'+cm.nome+' = '+(M.valor||'Sim')+'"':cm&&M.t!=='qtd'&&M.t!=='distintos'?' '+cm.nome.toLowerCase():'');
     var b=c.b?' ÷ '+(PN_MED[c.b.m.t]||'')+(pnCampo(c.b.f,c.b.m.campo)?' '+pnCampo(c.b.f,c.b.m.campo).nome.toLowerCase():'')+' de '+PN_FONTES[c.b.f].nome+(c.bPct?' × 100':''):'';
     var fl=(c.filtros||[]).map(function(x){ var cc=pnCampo(c.f,x.campo); return cc?cc.nome+(cc.tipo==='num'?' '+x.op+' '+x.v:': '+(x.vals||[]).join(', ')):''; }).filter(Boolean);
-    return esc(F.nome)+' · '+esc(med+b)+(c.g1?' · por '+esc((pnCampo(c.f,c.g1)||{}).nome||'')+(c.g2?' e '+esc((pnCampo(c.f,c.g2)||{}).nome||''):''):'')+(fl.length?' · filtro: '+esc(fl.join('; ')):'')+' · '+(c.periodo==='todos'||c.g1==='mes'&&c.periodo!=='topo'?'todos os meses carregados':'período do topo'); }
+    return esc(F.nome)+' · '+esc(med+b)+(c.g1?' · por '+esc((pnCampo(c.f,c.g1)||{}).nome||'')+(c.g2?' e '+esc((pnCampo(c.f,c.g2)||{}).nome||''):''):'')+(fl.length?' · filtro: '+esc(fl.join('; ')):'')+pnVhlDescr(c)+' · '+(c.periodo==='vhl'?esc(vhlPerTxt(c)):c.periodo==='todos'||c.g1==='mes'&&c.periodo!=='topo'?'todos os meses carregados':'período do topo'); }
   // ——— página
   function pnLista0(){ return Object.keys(state.pn||{}).map(function(id){ return state.pn[id]; }).filter(function(p){ return p&&!p.arquivado; }).sort(function(a,b){ return (a.ordem||0)-(b.ordem||0) || String(a.nome).localeCompare(String(b.nome)); }); }
   function pnSalvar(p){ state.pn=Object.assign({},state.pn); state.pn[p.id]=p; p.em=new Date().toISOString(); p.por=nomeUsuario(); if (dbPronto&&podeEscrever) db.doc('paineis/'+p.id).set(p).catch(function(){ toast('Não consegui salvar o painel','erro'); }); }
@@ -186,7 +187,7 @@
     if (!state.pnSel||!state.pn[state.pnSel]||state.pn[state.pnSel].arquivado) state.pnSel=L.length?L[0].id:null;
     var P=state.pnSel?state.pn[state.pnSel]:null;
     var h='<div class="sec-h"><span class="note">Monte os seus cartões: escolha a fonte, a medida (ou uma taxa A ÷ B), como agrupar e o formato. Os painéis ficam salvos no banco e vão no backup; versões novas do painel não apagam nada.</span></div>'+
-      '<div class="pn-tabs" role="group" aria-label="Painéis">'+L.map(function(p){ return '<button type="button" class="chip'+(P&&p.id===P.id?' on':'')+'" data-pnsel="'+esc(p.id)+'"'+(P&&p.id===P.id?' aria-pressed="true"':'')+'>'+esc(p.nome)+' <span class="mut">'+(p.cards||[]).length+'</span></button>'; }).join('')+(podeEscrever?'<button type="button" class="btn sm" data-pnnovo="1" id="pnBtnNovo" aria-label="Novo painel">+ Novo painel</button>':'')+'</div>';
+      '<div class="pn-tabs" role="group" aria-label="Painéis">'+L.map(function(p){ return '<button type="button" class="chip'+(P&&p.id===P.id?' on':'')+'" data-pnsel="'+esc(p.id)+'"'+(P&&p.id===P.id?' aria-pressed="true"':'')+'>'+esc(p.nome)+' <span class="mut">'+(p.cards||[]).length+'</span></button>'; }).join('')+(podeEscrever?'<button type="button" class="btn sm" data-pnnovo="1" id="pnBtnNovo" aria-label="Novo painel">+ Novo painel</button>':'')+vhlBotoes()+'</div>'+vhlCodigosHTML();
     if (!P){ el.innerHTML=h+'<div class="empty"><b>Nenhum painel ainda</b>Clique em "+ Novo painel" e depois em "+ Cartão".</div>'; return; }
     h+='<div class="search">'+(podeEscrever?'<button type="button" class="pn-nome" id="pnNome" data-pnnomeed="1" title="Clique para renomear" aria-label="Painel '+esc(P.nome)+': clique para renomear">'+esc(P.nome)+'</button>':'<b class="pn-nome" id="pnNome">'+esc(P.nome)+'</b>')+
       (podeEscrever?'<button class="btn primary sm" type="button" data-pncard="1" id="pnBtnCartao" aria-label="Novo cartão">+ Cartão</button><button class="btn sm" type="button" data-pnrenomear="1" id="pnBtnRenomear">Renomear</button><button class="btn sm" type="button" data-pnduppainel="1" id="pnBtnDuplicar">Duplicar painel</button><button class="btn sm" type="button" data-pnexcluir="1" id="pnBtnExcluir">Excluir painel</button>':'')+'<span class="spacer"></span><span class="hint">Período do topo: '+esc(state.periodo==='todos'?'todos os meses':nomeMes(state.periodo))+'</span></div>';
@@ -194,7 +195,7 @@
     var cards=P.cards||[];
     h+=cards.length?'<div class="pn-grid">'+cards.map(function(c,i){ var corpo; try{ corpo=pnDesenho(c); }catch(e){ corpo='<div class="gm-vazio">Não consegui montar este cartão: '+esc(e.message)+'</div>'; }
       var tt=esc(c.titulo||'Sem título');
-      return '<div class="gm-card pn-card'+(c.largo?' largo':'')+'" data-pncardid="'+esc(c.id)+'"><div class="gm-h"><span class="gm-t">'+tt+'</span>'+(podeEscrever?'<span class="pn-acoes"><button class="lnk" type="button" data-pnedit="'+i+'" aria-label="Editar o cartão '+tt+'">editar</button><button class="lnk" type="button" data-pndup="'+i+'" aria-label="Duplicar o cartão '+tt+'">duplicar</button><button class="lnk" type="button" data-pnmover="'+i+'|-1" aria-label="Mover '+tt+' para trás">←</button><button class="lnk" type="button" data-pnmover="'+i+'|1" aria-label="Mover '+tt+' para frente">→</button><button class="lnk" type="button" data-pndel="'+i+'" aria-label="Excluir o cartão '+tt+'">excluir</button></span>':'')+'</div>'+corpo+'<p class="pn-desc">'+pnDescr(c)+'</p>'+(c.nota?'<p class="pn-nota">'+esc(c.nota)+'</p>':'')+'</div>'; }).join('')+'</div>':'<div class="empty"><b>Painel vazio</b>Clique em "+ Cartão".</div>';
+      return '<div class="gm-card pn-card'+(c.largo?' largo':'')+'" data-pncardid="'+esc(c.id)+'"><div class="gm-h"><span class="gm-t">'+tt+'</span>'+pnCabecalho(c)+(podeEscrever?'<span class="pn-acoes"><button class="lnk" type="button" data-pnedit="'+i+'" aria-label="Editar o cartão '+tt+'">editar</button><button class="lnk" type="button" data-pndup="'+i+'" aria-label="Duplicar o cartão '+tt+'">duplicar</button><button class="lnk" type="button" data-pnmover="'+i+'|-1" aria-label="Mover '+tt+' para trás">←</button><button class="lnk" type="button" data-pnmover="'+i+'|1" aria-label="Mover '+tt+' para frente">→</button><button class="lnk" type="button" data-pndel="'+i+'" aria-label="Excluir o cartão '+tt+'">excluir</button></span>':'')+'</div>'+corpo+'<p class="pn-desc">'+pnDescr(c)+'</p>'+(c.nota?'<p class="pn-nota">'+esc(c.nota)+'</p>':'')+pnVhlRodape(c)+'</div>'; }).join('')+'</div>':'<div class="empty"><b>Painel vazio</b>Clique em "+ Cartão".</div>';
     el.innerHTML=h; }
   // 0.34.1: o título do painel vira campo no próprio lugar (Enter grava, Esc cancela)
   function pnNomeEditar(){ var b=document.querySelector('#tabPn .pn-nome'), P=state.pnSel?state.pn[state.pnSel]:null; if (!b||!P||!podeEscrever||state.pnNomeEd) return;
@@ -236,7 +237,7 @@
         '<div><span class="hint">Filtros de B</span>'+pnFiltrosHTML('b',c.b.f,c.b.filtros)+'</div><p class="hint">Os agrupamentos usam campos que existem nas duas fontes (mês, natureza, pessoa…), para A e B casarem.</p></div>':'')+'</div>'+
       '<label>Agrupar por<select data-pned="g1" id="pnG1">'+gOpts(c.g1,'— sem agrupar (um número) —')+'</select></label>'+
       '<label>E também por<select data-pned="g2" id="pnG2"'+(c.g1?'':' disabled')+'>'+gOpts(c.g2,'— nada —')+'</select></label>'+
-      '<label>Período<select data-pned="periodo" id="pnPeriodo"><option value="auto"'+(!c.periodo||c.periodo==='auto'?' selected':'')+'>automático (mês a mês = todos os meses; senão, o do topo)</option><option value="topo"'+(c.periodo==='topo'?' selected':'')+'>sempre o período do topo</option><option value="todos"'+(c.periodo==='todos'?' selected':'')+'>sempre todos os meses carregados</option></select></label>'+
+      '<label>Período<select data-pned="periodo" id="pnPeriodo"><option value="auto"'+(!c.periodo||c.periodo==='auto'?' selected':'')+'>automático (mês a mês = todos os meses; senão, o do topo)</option><option value="topo"'+(c.periodo==='topo'?' selected':'')+'>sempre o período do topo</option><option value="todos"'+(c.periodo==='todos'?' selected':'')+'>sempre todos os meses carregados</option>'+(c.vhl?'<option value="vhl"'+(c.periodo==='vhl'?' selected':'')+'>como no VHL ('+esc(vhlPerTxt(c).replace('período do VHL: ',''))+')</option>':'')+'</select></label>'+
       '<label>Mínimo de casos por grupo<input type="number" min="0" data-pned="minN" value="'+esc(c.minN||'')+'" placeholder="sem mínimo"><small>Esconde grupos pequenos (1 caso = 100%).</small></label>'+
       '<label>Mostrar só os maiores<input type="number" min="0" data-pned="lim" value="'+esc(c.lim||'')+'" placeholder="todos"></label>'+
       '<label>Meta<span class="pn-row"><input type="number" step="any" data-pned="meta.v" aria-label="Valor da meta" value="'+esc(c.meta&&c.meta.v!=null?c.meta.v:'')+'" style="width:100px"><select data-pned="meta.bom" aria-label="Sentido da meta"><option value="abaixo"'+(!c.meta||c.meta.bom!=='acima'?' selected':'')+'>bom quando abaixo</option><option value="acima"'+(c.meta&&c.meta.bom==='acima'?' selected':'')+'>bom quando acima</option></select></span></label>'+
