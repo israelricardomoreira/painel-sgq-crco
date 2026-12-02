@@ -2,7 +2,7 @@
  * Cada aba do JSON vira um painel; cada widget vira um cartão montado com os dados que o painel já importa.
  * O JSON não traz dados nem nomes: os filtros vêm com códigos numéricos do VHL, que ganham nome na tabela
  * "Códigos do VHL" (config/vhlcodigos). Cada cartão leva um selo: igual ao VHL, aproximado ou não reproduzível. */
-(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/vhl.js']='0.37.2';
+(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/vhl.js']='0.37.3';
   /* 0.37.2: tela mais simples — cartão sem nomes fica cinza e sem gráfico; detalhes atrás do "i"; período do topo por padrão;
    * assistente que pede um código por vez (os mais usados primeiro), com palpite tirado do título do gráfico. */
   // tipos de código do VHL → nome na tela e campo do painel (por fonte)
@@ -117,25 +117,40 @@
     return json.paineis.filter(function(p){ return p&&(p.widgets||[]).length; }).map(function(p){ var aba=String(p.nome||'Aba do VHL').trim().slice(0,70), n=0;
       return {nome:aba, cards:p.widgets.map(function(w){ var c=vhlCartao(w, arq, aba); if (vhlTituloPessoa(w)){ c.vhl.dica=String(w.title).trim(); c.titulo='Colaborador '+(++n); } return c; })}; }); }
   // abas de mesmo nome (em arquivos diferentes ou já existentes) ganham "(2)", "(3)"…
-  function vhlNomesUnicos(Ps){ var usados={}; pnLista0().forEach(function(p){ usados[String(p.nome).toLowerCase()]=1; });
+  // 0.37.3: "(2)" só quando o nome já existe e a pessoa escolheu manter os dois (ou num painel feito à mão, que nunca é substituído)
+  function vhlNomesUnicos(Ps, ignorar){ var usados={}; pnLista0().forEach(function(p){ if (!(ignorar&&ignorar[p.id])) usados[String(p.nome).toLowerCase()]=1; });
     Ps.forEach(function(p){ var b=p.nome, nm=b, i=1; while (usados[nm.toLowerCase()]) nm=b+' ('+(++i)+')'; usados[nm.toLowerCase()]=1; p.nome=nm; }); return Ps; }
+  function vhlImportados(){ return pnLista0().filter(function(p){ return p.origem==='vhl'; }); }
+  function vhlBase(n){ return String(n||'').replace(/ \(\d+\)$/,'').toLowerCase(); }
+  function vhlApagar(L){ var c0=Object.assign({},state.pn); L.forEach(function(p){ if (p.origem!=='vhl') return; if (dbPronto&&podeEscrever) db.doc('paineis/'+p.id).delete(); delete c0[p.id]; }); state.pn=c0; if (state.pnSel&&!c0[state.pnSel]){ state.pnSel=null; state.pnEd=null; } }
+  function vhlExcluirTodos(){ var L=vhlImportados(), mao=pnLista0().filter(function(p){ return p.origem!=='vhl'; }), nc=L.reduce(function(s,p){ return s+(p.cards||[]).length; },0); if (!L.length) return;
+    dlgConfirmar('Excluir os '+L.length+' painéis importados do VHL ('+nc+' cartões)?\n\n'+(mao.length?'Ficam os '+mao.length+' painéis feitos à mão: '+mao.slice(0,6).map(function(p){ return p.nome; }).join(', ')+(mao.length>6?'…':'')+'.':'Nenhum painel feito à mão é afetado.')+'\n\nOs nomes dados aos códigos do VHL continuam guardados. Os painéis ficam arquivados no banco (o backup e o histórico de gravações trazem de volta).',{titulo:'Excluir painéis do VHL', ok:'Excluir '+L.length+' painéis', perigo:true}).then(function(ok){ if (!ok) return;
+      vhlApagar(L); state.vhlAssist=null; renderPn(); toast(L.length+' painéis do VHL excluídos'); }); }
   window.vhlConverter=vhlConverter; // usado no teste automático
 
   function vhlImportar(files){
     var L=[].slice.call(files||[]); if (!L.length) return;
     Promise.all(L.map(function(fl){ return fl.text().then(function(t){ var arq=fl.name.replace(/\.json$/i,''); return vhlConverter(JSON.parse(t), arq); }); })).then(function(R){
-      var Ps=vhlNomesUnicos([].concat.apply([],R)), cs=[].concat.apply([],Ps.map(function(p){ return p.cards; })), n={igual:0, aprox:0, nao:0}; cs.forEach(function(c){ n[c.vhl.selo]++; });
+      var Ps=[].concat.apply([],R), cs=[].concat.apply([],Ps.map(function(p){ return p.cards; })), n={igual:0, aprox:0, nao:0}; cs.forEach(function(c){ n[c.vhl.selo]++; });
       if (!Ps.length){ toast('Nenhuma aba com gráficos nesse arquivo'); return; }
-      return dlgConfirmar('Criar '+Ps.length+' painel(is) com '+cs.length+' cartões?\n\n'+n.igual+' igual(is) ao VHL · '+n.aprox+' aproximado(s) · '+n.nao+' não reproduzível(is).\n\nCada painel leva o nome da aba do VHL ('+Ps.slice(0,4).map(function(p){ return p.nome; }).join(', ')+(Ps.length>4?'…':'')+'). Os painéis atuais não mudam.',{titulo:'Importar dashboard do VHL', ok:'Criar painéis'}).then(function(ok){ if (!ok) return;
-        var base=pnLista0().length, pr=null; Ps.forEach(function(p,i){ var id='p'+Date.now().toString(36)+i; pnSalvar({id:id, nome:p.nome, ordem:base+i, cards:p.cards, origem:'vhl', v2:1}); if (!pr) pr=id; });
-        state.pnSel=pr; state.pnEd=null; renderPn(); toast(Ps.length+' painel(is) criado(s) a partir do VHL'); });
+      // abas que já existem como painel importado do VHL (mesmo nome, com ou sem "(2)")
+      var novos={}; Ps.forEach(function(p){ novos[vhlBase(p.nome)]=1; }); var velhos=vhlImportados().filter(function(p){ return novos[vhlBase(p.nome)]; });
+      var resumo=Ps.length+' painel(is) com '+cs.length+' cartões: '+n.igual+' igual(is) ao VHL · '+n.aprox+' aproximado(s) · '+n.nao+' sem dado.\nCada painel leva o nome da aba do VHL ('+Ps.slice(0,4).map(function(p){ return p.nome; }).join(', ')+(Ps.length>4?'…':'')+').';
+      var pergunta=velhos.length?dlgEscolher(resumo+'\n\nJá existem '+velhos.length+' painel(is) importado(s) com esses nomes ('+velhos.slice(0,5).map(function(p){ return p.nome; }).join(', ')+(velhos.length>5?'…':'')+'). Painéis feitos à mão nunca são substituídos.',
+          [['substituir','Substituir os antigos ('+velhos.length+')'],['manter','Manter os dois (os novos ganham "(2)")']],{titulo:'Importar dashboard do VHL', ok:'Importar'})
+        :dlgConfirmar(resumo+'\n\nOs painéis atuais não mudam.',{titulo:'Importar dashboard do VHL', ok:'Criar painéis'}).then(function(ok){ return ok?'novo':null; });
+      return pergunta.then(function(modo){ if (!modo) return; var fora={};
+        if (modo==='substituir'){ velhos.forEach(function(p){ fora[p.id]=1; }); vhlApagar(velhos); }
+        vhlNomesUnicos(Ps, fora); var base=pnLista0().length, pr=null;
+        Ps.forEach(function(p,i){ var id='p'+Date.now().toString(36)+i; pnSalvar({id:id, nome:p.nome, ordem:base+i, cards:p.cards, origem:'vhl', v2:1}); if (!pr) pr=id; });
+        state.pnSel=pr; state.pnEd=null; renderPn(); toast(Ps.length+' painel(is) do VHL '+(modo==='substituir'?'importado(s); '+velhos.length+' antigo(s) substituído(s)':'criado(s)')); });
     }).catch(function(e){ toast('Não consegui ler o JSON: '+(e.message||e),'erro'); });
   }
 
   // ——— tela "Códigos do VHL"
   function vhlBotoes(){ if (!podeEscrever) return ''; var n=vhlNFaltam(), tem=Object.keys(vhlUsados()).length;
     return '<button type="button" class="btn sm" data-vhlimp="1" id="pnBtnVhl" title="Cada aba do dashboard vira um painel">Importar do VHL (.json)</button>'+
-      (tem?'<button type="button" class="btn sm" data-vhlassist="1" id="pnBtnCod">'+(n?'Dar nome aos códigos ('+n+')':'Códigos do VHL')+'</button>':''); }
+      (vhlImportados().length?'<button type="button" class="btn sm" data-vhlexcluir="1" id="pnBtnVhlExc">Excluir importados do VHL ('+vhlImportados().length+')</button>':'')+(tem?'<button type="button" class="btn sm" data-vhlassist="1" id="pnBtnCod">'+(n?'Dar nome aos códigos ('+n+')':'Códigos do VHL')+'</button>':''); }
   // 0.37.1: painéis importados na 0.37.0 levavam o nome do arquivo (com nome de pessoa): ficam só com o nome da aba
   function vhlCorrigirAntigos(){ if (!podeEscrever||state._vhlCorr) return; var L=pnLista0().filter(function(p){ return p.origem==='vhl'&&(!p.v2||(p.cards||[]).some(function(c){ return c.vhl&&c.vhl.arq!=null; })); }); if (!L.length) return; state._vhlCorr=true;
     var novos=L.map(function(p){ var Q=pnClone(p), velho=(Q.cards||[]).some(function(c){ return c.vhl&&c.vhl.arq!=null; }), i=Q.nome.indexOf(' · '); if (velho&&i>0) Q.nome=Q.nome.slice(i+3); var n=0;
@@ -191,7 +206,8 @@
     [].forEach.call(document.querySelectorAll('#pnVhlCod input[data-vhlk]'),function(i){ var k=i.dataset.vhlk, id=i.dataset.vhlid, v=String(i.value||'').trim(); M[k]=M[k]||{}; if (v) M[k][id]=v; else delete M[k][id]; });
     vhlCodGravar(M); renderPn(); toast('Códigos do VHL salvos'); }
 
-  document.addEventListener('click',function(e){ var t=e.target&&e.target.closest&&e.target.closest('#tabPn [data-vhlimp],#tabPn [data-vhlcod],#tabPn [data-vhlcodsalvar],#tabPn [data-vhlassist],#tabPn [data-vhlok],#tabPn [data-vhlpular],#tabPn [data-vhlfechar]'); if (!t) return;
+  document.addEventListener('click',function(e){ var t=e.target&&e.target.closest&&e.target.closest('#tabPn [data-vhlimp],#tabPn [data-vhlcod],#tabPn [data-vhlcodsalvar],#tabPn [data-vhlassist],#tabPn [data-vhlok],#tabPn [data-vhlpular],#tabPn [data-vhlfechar],#tabPn [data-vhlexcluir]'); if (!t) return;
+    if (t.dataset.vhlexcluir){ vhlExcluirTodos(); e.stopPropagation(); return; }
     if (t.dataset.vhlassist){ vhlAssistAbrir(t.dataset.vhlassist); e.stopPropagation(); return; }
     if (t.dataset.vhlok){ vhlAssistOk(); e.stopPropagation(); return; }
     if (t.dataset.vhlpular){ if (state.vhlAssist){ vhlAssistAtual(); state.vhlAssist.i++; } renderPn(); e.stopPropagation(); return; }
