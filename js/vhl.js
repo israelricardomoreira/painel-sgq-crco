@@ -2,7 +2,7 @@
  * Cada aba do JSON vira um painel; cada widget vira um cartão montado com os dados que o painel já importa.
  * O JSON não traz dados nem nomes: os filtros vêm com códigos numéricos do VHL, que ganham nome na tabela
  * "Códigos do VHL" (config/vhlcodigos). Cada cartão leva um selo: igual ao VHL, aproximado ou não reproduzível. */
-(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/vhl.js']='0.37.3';
+(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/vhl.js']='0.37.4';
   /* 0.37.2: tela mais simples — cartão sem nomes fica cinza e sem gráfico; detalhes atrás do "i"; período do topo por padrão;
    * assistente que pede um código por vez (os mais usados primeiro), com palpite tirado do título do gráfico. */
   // tipos de código do VHL → nome na tela e campo do painel (por fonte)
@@ -23,9 +23,11 @@
   function vhlNome(k, id){ var M=vhlCod().map||{}; var n=(M[k]||{})[String(id)]; if (n==null||n==='') n=(VHL_PADRAO[k]||{})[String(id)]; return n||null; }
   // filtros que de fato valem no cálculo: os do editor + os códigos do VHL que já têm nome
   function pnFiltrosEf(c){ var L=(c.filtros||[]).slice(); if (!c.vhl) return L;
-    (c.vhl.cod||[]).forEach(function(x){ var vs=[]; x.ids.forEach(function(id){ var n=vhlNome(x.k,id); if (n&&vs.indexOf(n)<0) vs.push(n); }); if (vs.length&&x.campo) L.push({campo:x.campo, vals:vs}); });
+    (c.vhl.cod||[]).forEach(function(x){ var vs=[], col=vhlColados(c,x.k); if (col){ if (x.campo) L.push({campo:x.campo, vals:col.slice()}); return; } x.ids.forEach(function(id){ var n=vhlNome(x.k,id); if (n&&vs.indexOf(n)<0) vs.push(n); }); if (vs.length&&x.campo) L.push({campo:x.campo, vals:vs}); });
     return L; }
-  function vhlFaltam(c){ var o=[]; if (!c||!c.vhl) return o; (c.vhl.cod||[]).forEach(function(x){ x.ids.forEach(function(id){ if (!vhlNome(x.k,id)) o.push({k:x.k, id:String(id)}); }); }); return o; }
+  // 0.37.4: nomes colados do print do VHL valem para o filtro inteiro daquele cartão (a ordem não importa)
+  function vhlColados(c, k){ var L=c&&c.vhl&&c.vhl.nomes&&c.vhl.nomes[k]; return L&&L.length?L:null; }
+  function vhlFaltam(c){ var o=[]; if (!c||!c.vhl) return o; (c.vhl.cod||[]).forEach(function(x){ if (vhlColados(c,x.k)) return; x.ids.forEach(function(id){ if (!vhlNome(x.k,id)) o.push({k:x.k, id:String(id)}); }); }); return o; }
   function vhlUsados(){ var o={}; Object.keys(state.pn||{}).forEach(function(pid){ var P=state.pn[pid]; if (!P||P.arquivado) return; (P.cards||[]).forEach(function(c){ if (!c.vhl) return; (c.vhl.cod||[]).forEach(function(x){ var K=o[x.k]=o[x.k]||{}; x.ids.forEach(function(id){ K[String(id)]=(K[String(id)]||0)+1; }); }); }); }); return o; }
   function vhlNFaltam(){ var U=vhlUsados(), n=0; Object.keys(U).forEach(function(k){ Object.keys(U[k]).forEach(function(id){ if (!vhlNome(k,id)) n++; }); }); return n; }
 
@@ -48,7 +50,24 @@
   function vhlBloqueado(c){ return !!(c.vhl&&(c.vhl.selo==='nao'||vhlFaltam(c).length)); }
   function vhlBloqueio(c){ if (c.vhl.selo==='nao') return '<div class="pn-falta"><b>O painel não tem esse dado.</b><span>'+esc((c.vhl.mot||[])[0]||'')+'</span></div>';
     var fl=vhlFaltam(c); if (!fl.length) return '';
-    return '<div class="pn-falta"><b>Falta dar nome a '+(fl.length===1?'1 código':fl.length+' códigos')+' do VHL</b><span>Sem isso o número não fica igual ao do VHL, então o gráfico não aparece.</span>'+(podeEscrever?'<button type="button" class="btn sm primary" data-vhlassist="'+esc(c.id)+'">Dar nome</button>':'')+'</div>'; }
+    var ks=[]; fl.forEach(function(x){ if (ks.indexOf(x.k)<0) ks.push(x.k); });
+    return '<div class="pn-falta"><b>Falta dizer quais '+esc(ks.map(function(k){ return VHL_PLURAL[k]||k; }).join(' e '))+' este gráfico usa</b><span>Sem isso o número não fica igual ao do VHL, então o gráfico não aparece.</span>'+
+      (podeEscrever?'<span class="pn-falta-bt"><button type="button" class="btn sm primary" data-vhlcolar="'+esc(c.id)+'">Colar os nomes do VHL</button><button type="button" class="btn sm" data-vhlassist="'+esc(c.id)+'">Um por um</button></span>':'')+'</div>'; }
+  var VHL_PLURAL={usuario:'pessoas', tipoDocumento:'tipos de serviço', natureza:'naturezas', etapa:'etapas', fila:'filas', erro:'justificativas', grupoErro:'grupos de inconformidade'};
+  var VHL_ROTULO={usuario:'Usuários', tipoDocumento:'Tipos de serviço', natureza:'Naturezas', etapa:'Etapas', fila:'Filas', erro:'Justificativas', grupoErro:'Grupos de inconformidade'};
+  function vhlLerNomes(t){ var o=[]; String(t||'').split(/\r?\n|\t|\s*[×✖✕✗]\s*/).forEach(function(n){ n=n.replace(/^[\s•\-–*]+/,'').trim(); if (n&&o.indexOf(n)<0) o.push(n); }); return o; }
+  function vhlCardAchar(id){ var r=null; pnLista0().forEach(function(P){ (P.cards||[]).forEach(function(c,i){ if (c.id===id) r={P:P, i:i, c:c}; }); }); return r; }
+  // pergunta, um tipo de filtro por vez, os nomes que aparecem na configuração do gráfico no VHL
+  function vhlColar(cardId){ var A=vhlCardAchar(cardId); if (!A) return; var ks=[]; vhlFaltam(A.c).forEach(function(x){ if (ks.indexOf(x.k)<0) ks.push(x.k); }); var ORD=['tipoDocumento','natureza','etapa','fila','erro','grupoErro','usuario']; ks.sort(function(a,b){ return ORD.indexOf(a)-ORD.indexOf(b); }); var novos={}, avisos=[];
+    function prox(i){ if (i>=ks.length){ if (!Object.keys(novos).length) return; var at=vhlCardAchar(cardId); if (!at) return; var P=pnClone(at.P), c=P.cards[at.i]; c.vhl.nomes=Object.assign({},c.vhl.nomes||{},novos); pnSalvar(P); renderPn();
+        toast('Nomes guardados no cartão "'+c.titulo+'"'+(avisos.length?'. '+avisos.join(' '):'')); return; }
+      var k=ks[i], x=(A.c.vhl.cod||[]).filter(function(z){ return z.k===k; })[0], n=x?x.ids.length:0, sug=vhlSugestoes(k);
+      dlgPedir('No VHL, abra a configuração do gráfico "'+A.c.titulo+'" e copie os nomes que aparecem em "'+VHL_ROTULO[k]+'". Cole aqui, um por linha (a ordem não importa).\n\nO VHL usa '+n+' '+(VHL_PLURAL[k]||k)+' neste gráfico.','',{titulo:VHL_ROTULO[k]+' do gráfico', ok:i<ks.length-1?'Próximo':'Guardar', campo:{rotulo:VHL_ROTULO[k], tipo:'textarea', obrig:true, obrigMsg:'Cole ao menos um nome'}}).then(function(t){ if (t==null) return;
+        var L=vhlLerNomes(t); novos[k]=L; var fora=sug.length?L.filter(function(v){ return sug.indexOf(v)<0; }):[];
+        if (L.length<n) avisos.push(L.length+' de '+n+' '+(VHL_PLURAL[k]||k)+' (o print pode ter cortado algum).');
+        if (fora.length) avisos.push(fora.length+' nome(s) não aparecem nos dados do painel: '+fora.slice(0,3).join(', ')+(fora.length>3?'…':'')+'.');
+        prox(i+1); }); }
+    prox(0); }
   function pnCabecalho(c){
     if (!c.vhl) return '<span class="pn-base"><span class="pill mut" title="De qual sistema vem o dado deste cartão">base: '+esc(pnBaseTxt(c))+'</span></span>';
     if (vhlBloqueado(c)) return '<span class="pn-base"><span class="pill mut">'+(c.vhl.selo==='nao'?'sem dado':'faltam nomes')+'</span></span>';
@@ -57,7 +76,7 @@
   function pnRodapeCard(c){ var nota=c.nota?'<p class="pn-nota">'+esc(c.nota)+'</p>':'';
     if (!c.vhl) return '<p class="pn-desc">'+pnDescr(c)+'</p>'+nota;
     var mot=(c.vhl.mot||[]).filter(function(x){ return c.vhl.selo!=='nao'||x!==(c.vhl.mot||[])[0]; });
-    return nota+'<details class="pn-info"><summary aria-label="Detalhes do cartão">i</summary><p class="pn-desc">Base: '+esc(pnBaseTxt(c))+'. '+pnDescr(c)+'</p>'+(mot.length?'<p class="pn-desc">'+esc(mot.join(' '))+'</p>':'')+'<p class="pn-desc">Importado do VHL'+(c.vhl.aba?' (aba '+esc(c.vhl.aba)+')':'')+'.</p></details>'; }
+    return nota+'<details class="pn-info"><summary aria-label="Detalhes do cartão">i</summary><p class="pn-desc">Base: '+esc(pnBaseTxt(c))+'. '+pnDescr(c)+'</p>'+(mot.length?'<p class="pn-desc">'+esc(mot.join(' '))+'</p>':'')+(c.vhl.nomes?Object.keys(c.vhl.nomes).map(function(k){ return '<p class="pn-desc">'+esc(VHL_ROTULO[k]||k)+' (colados do VHL): '+esc(c.vhl.nomes[k].join('; '))+' <button type="button" class="lnk" data-vhldescolar="'+esc(c.id)+'|'+k+'">apagar</button></p>'; }).join(''):'')+'<p class="pn-desc">Importado do VHL'+(c.vhl.aba?' (aba '+esc(c.vhl.aba)+')':'')+'.</p></details>'; }
   function pnVhlDescr(c){ if (!c.vhl) return ''; var cod=(c.vhl.cod||[]).map(function(x){ var n=x.ids.filter(function(id){ return !vhlNome(x.k,id); }).length; return (VHL_TIPOS[x.k]||x.k)+' ('+x.ids.length+' código'+(x.ids.length>1?'s':'')+(n?', '+n+' sem nome':'')+')'; });
     return cod.length?' · filtros do VHL: '+esc(cod.join('; ')):''; }
 
@@ -206,7 +225,9 @@
     [].forEach.call(document.querySelectorAll('#pnVhlCod input[data-vhlk]'),function(i){ var k=i.dataset.vhlk, id=i.dataset.vhlid, v=String(i.value||'').trim(); M[k]=M[k]||{}; if (v) M[k][id]=v; else delete M[k][id]; });
     vhlCodGravar(M); renderPn(); toast('Códigos do VHL salvos'); }
 
-  document.addEventListener('click',function(e){ var t=e.target&&e.target.closest&&e.target.closest('#tabPn [data-vhlimp],#tabPn [data-vhlcod],#tabPn [data-vhlcodsalvar],#tabPn [data-vhlassist],#tabPn [data-vhlok],#tabPn [data-vhlpular],#tabPn [data-vhlfechar],#tabPn [data-vhlexcluir]'); if (!t) return;
+  document.addEventListener('click',function(e){ var t=e.target&&e.target.closest&&e.target.closest('#tabPn [data-vhlimp],#tabPn [data-vhlcod],#tabPn [data-vhlcodsalvar],#tabPn [data-vhlassist],#tabPn [data-vhlok],#tabPn [data-vhlpular],#tabPn [data-vhlfechar],#tabPn [data-vhlexcluir],#tabPn [data-vhlcolar],#tabPn [data-vhldescolar]'); if (!t) return;
+    if (t.dataset.vhlcolar){ vhlColar(t.dataset.vhlcolar); e.stopPropagation(); return; }
+    if (t.dataset.vhldescolar){ var z=t.dataset.vhldescolar.split('|'), A=vhlCardAchar(z[0]); if (A){ var P=pnClone(A.P), c=P.cards[A.i]; if (c.vhl.nomes){ delete c.vhl.nomes[z[1]]; if (!Object.keys(c.vhl.nomes).length) delete c.vhl.nomes; } pnSalvar(P); renderPn(); } e.stopPropagation(); return; }
     if (t.dataset.vhlexcluir){ vhlExcluirTodos(); e.stopPropagation(); return; }
     if (t.dataset.vhlassist){ vhlAssistAbrir(t.dataset.vhlassist); e.stopPropagation(); return; }
     if (t.dataset.vhlok){ vhlAssistOk(); e.stopPropagation(); return; }
