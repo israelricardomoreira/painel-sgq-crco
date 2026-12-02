@@ -1,7 +1,7 @@
 /* Painel SGQ · CRCO — js/construtor.js (0.19.0: Meus painéis — construtor de cartões no estilo das ferramentas de BI; 0.37.0: importa o JSON do VHL, ver js/vhl.js)
  * Cada cartão é uma "pergunta": fonte → filtros → medida (ou taxa A ÷ B) → agrupar por (até 2) → formato.
  * Os painéis ficam no banco (coleção paineis): versões novas do painel não apagam nada, e entram no backup. */
-(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/construtor.js']='0.37.0';
+(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/construtor.js']='0.37.1';
   var PN_DOW=['Domingo','Segunda','Terça','Quarta','Quinta','Sexta','Sábado'];
   function pnDow(iso){ if (!iso) return null; var p=String(iso).slice(0,10).split('-').map(Number); return PN_DOW[new Date(Date.UTC(p[0],p[1]-1,p[2])).getUTCDay()]; }
   function pnMesIso(iso){ return iso?String(iso).slice(0,7):null; }
@@ -191,6 +191,7 @@
     if (!P){ el.innerHTML=h+'<div class="empty"><b>Nenhum painel ainda</b>Clique em "+ Novo painel" e depois em "+ Cartão".</div>'; return; }
     h+='<div class="search">'+(podeEscrever?'<button type="button" class="pn-nome" id="pnNome" data-pnnomeed="1" title="Clique para renomear" aria-label="Painel '+esc(P.nome)+': clique para renomear">'+esc(P.nome)+'</button>':'<b class="pn-nome" id="pnNome">'+esc(P.nome)+'</b>')+
       (podeEscrever?'<button class="btn primary sm" type="button" data-pncard="1" id="pnBtnCartao" aria-label="Novo cartão">+ Cartão</button><button class="btn sm" type="button" data-pnrenomear="1" id="pnBtnRenomear">Renomear</button><button class="btn sm" type="button" data-pnduppainel="1" id="pnBtnDuplicar">Duplicar painel</button><button class="btn sm" type="button" data-pnexcluir="1" id="pnBtnExcluir">Excluir painel</button>':'')+'<span class="spacer"></span><span class="hint">Período do topo: '+esc(state.periodo==='todos'?'todos os meses':nomeMes(state.periodo))+'</span></div>';
+    h+=vhlAjuda(P); if (dbPronto) setTimeout(vhlCorrigirAntigos,0);
     if (state.pnEd) h+=pnEditorHTML(state.pnEd);
     var cards=P.cards||[];
     h+=cards.length?'<div class="pn-grid">'+cards.map(function(c,i){ var corpo; try{ corpo=pnDesenho(c); }catch(e){ corpo='<div class="gm-vazio">Não consegui montar este cartão: '+esc(e.message)+'</div>'; }
