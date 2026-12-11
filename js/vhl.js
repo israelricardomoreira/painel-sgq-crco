@@ -2,7 +2,7 @@
  * Cada aba do JSON vira um painel; cada widget vira um cartão montado com os dados que o painel já importa.
  * O JSON não traz dados nem nomes: os filtros vêm com códigos numéricos do VHL, que ganham nome na tabela
  * "Códigos do VHL" (config/vhlcodigos). Cada cartão leva um selo: igual ao VHL, aproximado ou não reproduzível. */
-(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/vhl.js']='0.37.4';
+(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/vhl.js']='0.38.0';
   /* 0.37.2: tela mais simples — cartão sem nomes fica cinza e sem gráfico; detalhes atrás do "i"; período do topo por padrão;
    * assistente que pede um código por vez (os mais usados primeiro), com palpite tirado do título do gráfico. */
   // tipos de código do VHL → nome na tela e campo do painel (por fonte)
