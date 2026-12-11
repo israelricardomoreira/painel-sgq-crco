@@ -1,10 +1,10 @@
-/* Painel SGQ · CRCO — js/filaviva.js (0.40.0: Processo › Fila viva — 100% automática, Ordem de Ataque visual e PDF A4 editorial)
+/* Painel SGQ · CRCO — js/filaviva.js (0.40.1: Processo › Fila viva — 100% automática, Ordem de Ataque visual e PDF A4 editorial)
  * Analisa pacotes exportados de "Documentos Vigentes" do VHL sem gravar nada no Supabase (zero persistência, zero solicitante/LGPD).
  * Regras automáticas: (1) zero incentivo perverso (não redistribui 4+d); (2) só remaneja Análise para quem tem experiência comprovada na etapa Análise;
  * (3) Coringa da Minuta (Alton) absorve minutas recentes de analistas híbridos para liberar Análise; (4) Ordem de Ataque individual e PDF A4 pronto. */
 (function(global){
-  var FV_VER = '0.40.0';
-  if (typeof window !== 'undefined') (window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/filaviva.js']='0.40.0';
+  var FV_VER = '0.40.1';
+  if (typeof window !== 'undefined') (window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/filaviva.js']='0.40.1';
 
   var M = (typeof Motor !== 'undefined') ? Motor : (typeof require === 'function' ? require('../motor.js') : null);
   var SIMPLE_RX = /contrato - pmcmv|onr - contrato|requerimento averbacao|leilao negativo|baixa alienacao|estado civil/i;
@@ -51,7 +51,7 @@
   }
 
   // 1) Processa 1 ou N arquivos de "Documentos Vigentes", deduplica por Código e descarta Solicitante/Título (LGPD)
-  // 0.40.0: a coluna Vencimento do VHL usa metas internas (5/9/10 d.u.); aqui vale o prazo legal de FV_PRAZO_LEGAL_DU dias úteis a partir do Ingresso.
+  // 0.40.1: a coluna Vencimento do VHL usa metas internas (5/9/10 d.u.); aqui vale o prazo legal de FV_PRAZO_LEGAL_DU dias úteis a partir do Ingresso.
   function fvProcessarLinhas(listas, hojeIso, ssf, extras){
     var refIso = hojeIso || hojeIsoPadrao();
     var refDia = M.diaDeIso(refIso);
@@ -347,7 +347,7 @@
       };
     });
 
-    // 0.40.0: peso de tempo (minutos estimados por protocolo) = mediana da EQUIPE por natureza; natureza com pouco dado usa a mediana geral
+    // 0.40.1: peso de tempo (minutos estimados por protocolo) = mediana da EQUIPE por natureza; natureza com pouco dado usa a mediana geral
     var minGeral = medianaSafe(todosGaps) || 18;
     var minNat = {}, minNatN = {};
     Object.keys(natGaps).forEach(function(n){ minNatN[n] = natGaps[n].length; if (natGaps[n].length >= 10) minNat[n] = medianaSafe(natGaps[n]); });
@@ -415,16 +415,12 @@
     lotes.forEach(function(l){ n3 += l.itens.length; });
 
     var dicaRitmo = '';
-    if (perfil && perfil.lote && perfil.lote.n >= 10 && perfil.alt && perfil.alt.n >= 10) {
-      dicaRitmo = 'Em lote: ' + f1Str(perfil.lote.medMin) + ' min (' + f1Str(perfil.lote.taxa) + '% erro) vs alternado ' + f1Str(perfil.alt.medMin) + ' min (' + f1Str(perfil.alt.taxa) + '%).';
+    if (perfil && perfil.lote && perfil.lote.n >= 10 && perfil.alt && perfil.alt.n >= 10 && perfil.lote.medMin != null && perfil.alt.medMin != null) {
+      dicaRitmo = 'Um tipo por vez: ' + f1Str(perfil.lote.medMin) + ' min por ato. Alternando tipos: ' + f1Str(perfil.alt.medMin) + ' min.';
     }
     var dicaHora = '';
-    if (perfil && perfil.tarde && perfil.tarde.n >= 15 && perfil.manha && perfil.manha.n >= 15) {
-      if (perfil.tarde.cTaxa != null && perfil.manha.cTaxa != null && perfil.tarde.cTaxa < perfil.manha.cTaxa) {
-        dicaHora = 'Complexos à tarde (' + f1Str(perfil.tarde.cTaxa) + '% vs ' + f1Str(perfil.manha.cTaxa) + '% manhã).';
-      } else {
-        dicaHora = 'Tarde (' + f1Str(perfil.tarde.taxa) + '%) vs Manhã (' + f1Str(perfil.manha.taxa) + '%).';
-      }
+    if (perfil && perfil.tarde && perfil.tarde.n >= 15 && perfil.manha && perfil.manha.n >= 15 && perfil.tarde.taxa != null && perfil.manha.taxa != null) {
+      dicaHora = perfil.tarde.taxa < perfil.manha.taxa ? 'Para você, a tarde costuma render melhor.' : 'Para você, a manhã costuma render melhor.';
     }
 
     return {
@@ -634,9 +630,9 @@
 
       var alerta = '';
       if (!cands.length) alerta = 'Sem titular com ' + minExpAnalise + '+ análises no histórico — encaminhar à gestão';
-      else if (n.venc > 0) alerta = n.venc + ' vencido(s) · prioridade imediata';
+      else if (n.venc > 0) alerta = plural(n.venc, 'vencido', 'vencidos') + ' · prioridade imediata';
       else if (n.reAn >= 4 && n.reAn >= n.docs * 0.4) alerta = Math.round(n.reAn * 100 / n.docs) + '% em Re-Análise · padronizar check';
-      else if (n.hoje > 0) alerta = n.hoje + ' vence(m) hoje';
+      else if (n.hoje > 0) alerta = (n.hoje === 1 ? '1 vence hoje' : n.hoje + ' vencem hoje');
       else alerta = 'Enviar em lotes de 3–5 iguais';
 
       var motivoNeutro = titulares.length
@@ -709,7 +705,7 @@
       }).sort(function(a, b){ return b.docs - a.docs || b.vencidos - a.vencidos; });
     }
 
-    // 0.40.0 — Remanejamento concreto de Análises recentes (<= 2d na etapa) de mesas acima do teto WIP para mesas com folga e experiência comprovada
+    // 0.40.1 — Remanejamento concreto de Análises recentes (<= 2d na etapa) de mesas acima do teto WIP para mesas com folga e experiência comprovada
     var jaTrocados = {};
     res.trocaCoringa.forEach(function(g){ g.codigos.forEach(function(c){ jaTrocados[c] = 1; }); });
     var minGeralH = (hist && hist.minGeral) || 18, minNatH = (hist && hist.minNat) || {};
@@ -808,7 +804,7 @@
     }).sort(function(a, b){ return b.docs - a.docs || b.vencidos - a.vencidos; });
     res.remanejamentoSemDestino.sort(function(a, b){ return a.c.localeCompare(b.c); });
 
-    // 0.40.0 — uma linha por par "de quem para quem" (lista do TI)
+    // 0.40.1 — uma linha por par "de quem para quem" (lista do TI)
     function juntarPares(grupos, tipo){
       var m = {}, ordem = [];
       grupos.forEach(function(g){
@@ -880,7 +876,7 @@
       res.matriz.forEach(function(m, i){
         var dest = m.titulares.length ? m.titulares.map(function(x){ return x.curto; }).join(' ou ') : 'decisão sua';
         var rsv = m.reserva.length ? (' (se não puder: ' + m.reserva.map(function(x){ return x.curto; }).join(', ') + ')') : '';
-        L.push((i + 1) + '. ' + m.nat + ' (hoje ' + m.docs + ' na fila' + (m.venc ? ', ' + m.venc + ' vencido(s)' : '') + '): ' + dest + rsv);
+        L.push((i + 1) + '. ' + m.nat + ' (hoje ' + m.docs + ' na fila' + (m.venc ? ', ' + plural(m.venc, 'vencido', 'vencidos') : '') + '): ' + dest + rsv);
         L.push('   Por quê: ' + m.motivoNeutro);
       });
     }
@@ -940,7 +936,7 @@
         '<div class="kpis">' +
           '<div class="kpi"><div class="l">Fila Única (RI)</div><div class="v">' + res.total + '</div><div class="s">' + res.filaAnalise + ' Anál. · ' + res.filaReanalise + ' Re-An. · ' + res.filaMinuta + ' Min.</div></div>' +
           '<div class="kpi alert"><div class="l">Vencidos ou até 3 d.u.</div><div class="v">' + (res.vencidos + res.hoje + res.em3d) + '</div><div class="s">' + res.vencidos + ' venc. · ' + res.hoje + ' hoje · ' + res.em3d + ' em 1–3d</div></div>' +
-          '<div class="kpi warn"><div class="l">Em revisão</div><div class="v">' + res.filaRevisao + '</div><div class="s">Travados 5+d na fila: ' + res.parados5d + '</div></div>' +
+          '<div class="kpi warn"><div class="l">Em revisão</div><div class="v">' + res.filaRevisao + '</div><div class="s">Parados há 5+ dias: ' + res.parados5d + '</div></div>' +
           '<div class="kpi ok"><div class="l">Um tipo por vez (6m)</div><div class="v">' + (lG && lG.medMin != null ? f1Str(lG.medMin) + ' min' : '—') + '</div><div class="s">vs ' + (aG && aG.medMin != null ? f1Str(aG.medMin) + ' min' : '—') + ' alternado</div></div>' +
         '</div>' +
         '<div class="banner"><strong>Como ler:</strong> só mudam de mesa os protocolos recentes; os parados há mais tempo ficam com quem está. Quem recebe já fez aquele tipo antes. Prazo conferido em 20 dias úteis desde o Ingresso. Horas são estimativa pelo histórico da equipe.</div>' +
@@ -980,28 +976,31 @@
       var at = c.ataque;
       var errs = pf ? pf.topErros : [];
       var pagNum = filtroPessoaNorm ? 1 : (2 + idx);
+      var LIMP = 10, vis2 = at.n2 ? Math.max(0, LIMP - at.n1) : 0, p2 = at.passo2.slice(0, vis2), mostr = at.n1 + p2.length, lotesP = [], qP = 0;
+      at.lotes.forEach(function(l){ if (mostr + qP < LIMP) { lotesP.push(l); qP += l.itens.length; } });
+      var foraP = at.n2 + at.n3 - p2.length - qP;
       var tagTxt = c.soMinuta ? 'Lista do dia · só faz minuta' : (c.ehRevisor ? 'Lista do dia · revisão' : 'Lista do dia');
 
       pages.push(
         '<section class="page"><div>' +
-        '<div class="hdr"><div><span class="tag or">' + tagTxt + '</span><h1>' + escSafe(c.nome) + '</h1><div class="sub">Mesa de ' + escSafe(dtBr) + ': <b>' + c.docs + ' protocolos</b> (' + escSafe(c.etapasTxt) + ')</div></div><div class="hdr-r"><strong>' + escSafe(c.status) + '</strong><br>' + (pf && pf.lote && pf.lote.n >= 10 ? 'Lote 6m: ' + f1Str(pf.lote.medMin) + ' min' : '') + '</div></div>' +
+        '<div class="hdr"><div><span class="tag or">' + tagTxt + '</span><h1>' + escSafe(c.nome) + '</h1><div class="sub">Mesa de ' + escSafe(dtBr) + ': <b>' + c.docs + ' protocolos</b> (' + escSafe(c.etapasTxt) + ')</div></div><div class="hdr-r"><strong>' + escSafe(c.status) + '</strong><br>' + (pf && pf.lote && pf.lote.n >= 10 ? 'Tempo médio entre atos: ' + f1Str(pf.lote.medMin) + ' min' : '') + '</div></div>' +
         '<div class="kpis">' +
           '<div class="kpi ' + (at.n1 ? 'alert' : 'ok') + '"><div class="l">Faça primeiro</div><div class="v">' + at.n1 + '</div><div class="s">Vencido ou até 3 d.u.</div></div>' +
           '<div class="kpi ' + (at.n2 ? 'warn' : 'ok') + '"><div class="l">Depois</div><div class="v">' + at.n2 + '</div><div class="s">Parados há 5+ dias</div></div>' +
           '<div class="kpi ok"><div class="l">Por último</div><div class="v">' + at.n3 + '</div><div class="s">Um tipo por vez</div></div>' +
-          '<div class="kpi"><div class="l">Ritmo (6m)</div><div class="v">' + (pf && pf.lote && pf.lote.medMin != null ? f1Str(pf.lote.medMin) + 'm' : '—') + '</div><div class="s">' + (pf && pf.tarde && pf.tarde.taxa != null ? 'Tarde ' + f1Str(pf.tarde.taxa) + '% erro' : 'Base histórica') + '</div></div>' +
+          '<div class="kpi"><div class="l">Tempo entre atos</div><div class="v">' + (pf && pf.lote && pf.lote.medMin != null ? f1Str(pf.lote.medMin) + ' min' : '—') + '</div><div class="s">Média dos últimos 6 meses</div></div>' +
         '</div>' +
 
-        '<div class="step u"><div class="step-h"><span class="num">1</span><span>Faça primeiro — vencidos ou vencendo em até 3 dias úteis</span><span class="cnt">' + at.n1 + ' protocolo(s)</span></div>' +
+        '<div class="step u"><div class="step-h"><span class="num">1</span><span>Faça primeiro — vencidos ou vencendo em até 3 dias úteis</span><span class="cnt">' + plural(at.n1, 'protocolo', 'protocolos') + '</span></div>' +
           (at.n1 ? '<div class="pills">' + fvRenderCodPillsPrint(at.passo1) + '</div>' : '<div style="font-size:7.8pt;color:#475569">Nada vencido ou vencendo na sua mesa.</div>') +
         '</div>' +
 
-        (at.n2 ? '<div class="step p"><div class="step-h"><span class="num">2</span><span>Depois — parados há 5 dias ou mais</span><span class="cnt">' + at.n2 + ' protocolo(s)</span></div><div class="pills">' + fvRenderCodPillsPrint(at.passo2) + '</div></div>' : '') +
+        (p2.length ? '<div class="step p"><div class="step-h"><span class="num">2</span><span>Depois — parados há 5 dias ou mais</span><span class="cnt">' + plural(p2.length, 'protocolo', 'protocolos') + '</span></div><div class="pills">' + fvRenderCodPillsPrint(p2) + '</div></div>' : '') +
 
-        '<div class="step"><div class="step-h"><span class="num">' + (at.n2 ? '3' : '2') + '</span><span>Por último — faça em sequência, um tipo de cada vez</span><span class="cnt">' + at.n3 + ' protocolo(s)</span></div>' +
-          (at.lotes.length ? at.lotes.slice(0, 7).map(function(l){
-            return '<div class="lot"><div class="lot-t"><span>' + escSafe(l.nat) + (l.sub ? ' · Bloco ' + l.sub : '') + '</span><span>' + l.itens.length + ' doc(s)</span></div><div class="pills">' + fvRenderCodPillsPrint(l.itens) + '</div></div>';
-          }).join('') + (at.lotes.length > 7 ? '<div class="lot"><div class="lot-t"><span>+ ' + (at.lotes.length - 7) + ' grupo(s) a mais no Painel SGQ</span></div></div>' : '') : '<div style="font-size:7.8pt;color:#475569">Todos os protocolos já estão nos passos prioritários acima.</div>') +
+        '<div class="step"><div class="step-h"><span class="num">' + (p2.length ? '3' : '2') + '</span><span>Por último — faça em sequência, um tipo de cada vez</span><span class="cnt">' + plural(qP, 'protocolo', 'protocolos') + '</span></div>' +
+          (lotesP.length ? lotesP.map(function(l){
+            return '<div class="lot"><div class="lot-t"><span>' + escSafe(l.nat) + (l.sub ? ' · Bloco ' + l.sub : '') + '</span><span>' + plural(l.itens.length, 'protocolo', 'protocolos') + '</span></div><div class="pills">' + fvRenderCodPillsPrint(l.itens) + '</div></div>';
+          }).join('') + (foraP > 0 ? '<div class="lot"><div class="lot-t"><span>+ ' + plural(foraP, 'protocolo', 'protocolos') + ' desta mesa no painel, em "Ver o resto da mesa"</span></div></div>' : '') : '<div style="font-size:7.8pt;color:#475569">Todos os protocolos já estão nos passos acima.</div>') +
         '</div>' +
 
         '<div class="g2">' +
@@ -1119,7 +1118,7 @@
     }).join('') + '</div>';
   }
 
-  // 0.40.0: mostra só os 10 primeiros da mesa (urgentes sempre aparecem); o resto fica recolhido
+  // 0.40.1: mostra só os 10 primeiros da mesa (urgentes sempre aparecem); o resto fica recolhido
   function fvHtmlPassos(at){
     var LIM = 10, mostrados = at.n1, restoN = 0;
     function passo(cls, num, titulo, cnt, corpo){ return '<div class="fv-step ' + cls + '"><div class="fv-step-h"><span class="fv-num">' + num + '</span><span>' + titulo + '</span><span class="fv-cnt">' + cnt + '</span></div>' + corpo + '</div>'; }
@@ -1180,7 +1179,7 @@
       res.colaboradores.forEach(function(c){
         var at = c.ataque, pf = c.perfil, errs = pf ? pf.topErros : [];
         h.push('<article class="fv-card">');
-        h.push('<div class="fv-card-h"><div><h3>' + escSafe(c.nome) + '</h3><div class="fv-sub"><span class="pill ' + c.cls + '">' + escSafe(c.status) + '</span><span>' + c.docs + ' protocolos · mesa ' + escSafe(c.cargaNivel || '') + (c.venc ? ' · ' + c.venc + ' vencido(s)' : '') + '</span></div></div>' +
+        h.push('<div class="fv-card-h"><div><h3>' + escSafe(c.nome) + '</h3><div class="fv-sub"><span class="pill ' + c.cls + '">' + escSafe(c.status) + '</span><span>' + c.docs + ' protocolos · mesa ' + escSafe(c.cargaNivel || '') + (c.venc ? ' · ' + plural(c.venc, 'vencido', 'vencidos') : '') + '</span></div></div>' +
           '<button type="button" class="btn sm" data-fvpdf="' + escSafe(c.norm) + '" title="Gerar PDF A4 só desta pessoa">PDF</button></div>');
 
         h.push(fvHtmlPassos(at));
