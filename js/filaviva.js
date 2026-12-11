@@ -1,10 +1,10 @@
-/* Painel SGQ · CRCO — js/filaviva.js (0.38.3: Processo › Fila viva — 100% automática, Ordem de Ataque visual e PDF A4 editorial)
+/* Painel SGQ · CRCO — js/filaviva.js (0.39.0: Processo › Fila viva — 100% automática, Ordem de Ataque visual e PDF A4 editorial)
  * Analisa pacotes exportados de "Documentos Vigentes" do VHL sem gravar nada no Supabase (zero persistência, zero solicitante/LGPD).
  * Regras automáticas: (1) zero incentivo perverso (não redistribui 4+d); (2) só remaneja Análise para quem tem experiência comprovada na etapa Análise;
  * (3) Coringa da Minuta (Alton) absorve minutas recentes de analistas híbridos para liberar Análise; (4) Ordem de Ataque individual e PDF A4 pronto. */
 (function(global){
-  var FV_VER = '0.38.3';
-  if (typeof window !== 'undefined') (window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/filaviva.js']='0.38.3';
+  var FV_VER = '0.39.0';
+  if (typeof window !== 'undefined') (window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/filaviva.js']='0.39.0';
 
   var M = (typeof Motor !== 'undefined') ? Motor : (typeof require === 'function' ? require('../motor.js') : null);
   var SIMPLE_RX = /contrato - pmcmv|onr - contrato|requerimento averbacao|leilao negativo|baixa alienacao|estado civil/i;
@@ -50,7 +50,7 @@
   }
 
   // 1) Processa 1 ou N arquivos de "Documentos Vigentes", deduplica por Código e descarta Solicitante/Título (LGPD)
-  // 0.38.3: a coluna Vencimento do VHL usa metas internas (5/9/10 d.u.); aqui vale o prazo legal de FV_PRAZO_LEGAL_DU dias úteis a partir do Ingresso.
+  // 0.39.0: a coluna Vencimento do VHL usa metas internas (5/9/10 d.u.); aqui vale o prazo legal de FV_PRAZO_LEGAL_DU dias úteis a partir do Ingresso.
   function fvProcessarLinhas(listas, hojeIso, ssf, extras){
     var refIso = hojeIso || hojeIsoPadrao();
     var refDia = M.diaDeIso(refIso);
@@ -249,6 +249,7 @@
 
     function ehComplexa(nat){ return nat ? !SIMPLE_RX.test(semAcentoSafe(nat)) : null; }
 
+    var natGaps = {}, todosGaps = [];
     var perfis = {};
     var resumoLote = { lote: { n: 0, err: 0, gaps: [] }, alt: { n: 0, err: 0, gaps: [] } };
     var resumoHora = { manha: { n: 0, err: 0, cN: 0, cErr: 0, gaps: [] }, tarde: { n: 0, err: 0, cN: 0, cErr: 0, gaps: [] } };
@@ -304,6 +305,7 @@
             resumoLote.alt.n++; if (hasErr) resumoLote.alt.err++; resumoLote.alt.gaps.push(validGap);
           }
         }
+        if (validGap != null && e.nat) { (natGaps[e.nat] = natGaps[e.nat] || []).push(validGap); todosGaps.push(validGap); }
         prev = e;
 
         var kd = e.n + '|' + e.day;
@@ -344,7 +346,15 @@
       };
     });
 
+    // 0.39.0: peso de tempo (minutos estimados por protocolo) = mediana da EQUIPE por natureza; natureza com pouco dado usa a mediana geral
+    var minGeral = medianaSafe(todosGaps) || 18;
+    var minNat = {}, minNatN = {};
+    Object.keys(natGaps).forEach(function(n){ minNatN[n] = natGaps[n].length; if (natGaps[n].length >= 10) minNat[n] = medianaSafe(natGaps[n]); });
+
     return {
+      minGeral: minGeral,
+      minNat: minNat,
+      minNatN: minNatN,
       meses: meses,
       todosMeses: todosMeses,
       perfis: perfis,
@@ -522,12 +532,12 @@
       var soMinuta = fvEhSoMinuta(u, soMinutaList);
       var ehRevisor = !soMinuta && cntRev > (cntAn + cntMin) && cntRev >= 5;
       var bateuTeto = !soMinuta && !ehRevisor && (L.length >= tetoWip || p4d >= tetoPar);
-      var status = 'Livre p/ entrada nova';
+      var status = 'Tem espaço';
       var cls = 'good';
-      if (soMinuta) { status = 'Coringa Minuta (não analisa)'; cls = 'warn'; }
-      else if (ehRevisor) { status = 'Revisão Oficial (restrição fixa)'; cls = 'mute'; }
-      else if (bateuTeto) { status = 'Acima do teto (segura entrada)'; cls = 'crit'; }
-      else if (p4d > 0) { status = 'Atenção (' + p4d + ' travado' + (p4d > 1 ? 's' : '') + ')'; cls = 'warn'; }
+      if (soMinuta) { status = 'Só faz minuta'; cls = 'warn'; }
+      else if (ehRevisor) { status = 'Só revisão'; cls = 'mute'; }
+      else if (bateuTeto) { status = 'Mesa cheia'; cls = 'crit'; }
+      else if (p4d > 0) { status = 'Atenção (' + p4d + ' parado' + (p4d > 1 ? 's' : '') + ')'; cls = 'warn'; }
 
       var pf = acharPerfil(u);
       var ataque = fvOrdemAtaque(L, pf);
@@ -627,10 +637,10 @@
       else alerta = 'Enviar em lotes de 3–5 iguais';
 
       var motivoNeutro = titulares.length
-        ? 'Experiência comprovada na etapa Análise (' + titulares.map(function(x){ return x.curto + ': ' + x.expAn + ' atos'; }).join(', ') + ')' +
-          (titulares.some(function(x){ return !x.teto; }) ? ', fila com folga abaixo do teto (' + tetoWip + ' docs)' : ', com ajuste de carga') +
-          ' e envio em lote homogêneo (3–5).'
-        : 'Nenhum colaborador elegível atingiu o mínimo de ' + minExpAnalise + ' análises registradas nesta natureza; decisão manual da gestão.';
+        ? 'Já analisaram bastante desse tipo (' + titulares.map(function(x){ return x.curto + ': ' + x.expAn; }).join(', ') + ')' +
+          (titulares.some(function(x){ return !x.teto; }) ? ' e estão com a mesa mais leve' : ', mas a mesa já está cheia') +
+          '. Mande em grupos de 3 a 5 do mesmo tipo.'
+        : 'Ninguém tem ' + minExpAnalise + ' ou mais análises desse tipo no histórico; decisão sua.';
 
       return {
         nat: n.nat,
@@ -691,19 +701,28 @@
         g.docs = g.itens.length;
         g.codigos = g.itens.map(function(x){ return x.c; });
         var expTxt = g.corExpMin != null ? (' (' + g.corExpMin + ' minutas dessa natureza no histórico)') : '';
-        g.motivoNeutro = g.destinoCurto + ' atua como coringa exclusivo de Minuta' + expTxt + '; assumir este bloco de ' + g.docs + ' minuta(s) recente(s) libera ' + g.origemCurto + ' para absorver novas análises da fila.';
+        g.motivoNeutro = g.destinoCurto + ' hoje só faz minuta' + (g.corExpMin != null ? ' e já fez ' + g.corExpMin + ' desse tipo' : '') + '. Ficando com estas ' + g.docs + ' (recentes, até 3 dias na etapa), ' + g.origemCurto + ' ganha tempo para analisar.';
         return g;
       }).sort(function(a, b){ return b.docs - a.docs || b.vencidos - a.vencidos; });
     }
 
-    // 0.38.3 — Remanejamento concreto de Análises recentes (<= 2d na etapa) de mesas acima do teto WIP para mesas com folga e experiência comprovada
+    // 0.39.0 — Remanejamento concreto de Análises recentes (<= 2d na etapa) de mesas acima do teto WIP para mesas com folga e experiência comprovada
     var jaTrocados = {};
     res.trocaCoringa.forEach(function(g){ g.codigos.forEach(function(c){ jaTrocados[c] = 1; }); });
+    var minGeralH = (hist && hist.minGeral) || 18, minNatH = (hist && hist.minNat) || {};
+    function pesoMin(d){ return minNatH[d.nat] || minGeralH; }
+    var pesosTodos = unicos.map(pesoMin);
+    var pesoTipico = medianaSafe(pesosTodos) || minGeralH;
+    var capacidadeMin = tetoWip * pesoTipico; // mesma ideia do teto de docs, mas em minutos
+    res.capacidadeMin = capacidadeMin;
     var saidasCoringa = {};
     res.trocaCoringa.forEach(function(g){ var k = semAcentoSafe(g.origem); saidasCoringa[k] = (saidasCoringa[k] || 0) + g.docs; });
     res.colaboradores.forEach(function(c){
       c.docsPos = c.docs - (saidasCoringa[c.norm] || 0);
-      c.folga = (c.soMinuta || c.ehRevisor) ? 0 : (tetoWip - c.docsPos);
+      var mesa = unicos.filter(function(d){ return semAcentoSafe(d.usr) === c.norm; });
+      c.minTotal = mesa.reduce(function(a, d){ return a + pesoMin(d); }, 0);
+      c.cargaMin = mesa.filter(function(d){ return !jaTrocados[d.c] && semAcentoSafe(d.etapa).indexOf('revisao') < 0; }).reduce(function(a, d){ return a + pesoMin(d); }, 0);
+      c.folga = (c.soMinuta || c.ehRevisor) ? 0 : (capacidadeMin - c.cargaMin); // minutos livres (negativo = mesa cheia)
       c.recebe = 0; c.cede = 0;
     });
 
@@ -721,7 +740,7 @@
     var pool = {};
     res.colaboradores.forEach(function(c){
       if (c.soMinuta || c.ehRevisor) return;
-      var excesso = c.docsPos - tetoWip;
+      var excesso = c.cargaMin - capacidadeMin; // minutos acima do que cabe na mesa
       if (excesso <= 0) return;
       var cands = unicos.filter(function(d){
         return semAcentoSafe(d.usr) === c.norm && etapaAnalise(d) && d.de <= 2 && !jaTrocados[d.c];
@@ -731,8 +750,9 @@
         if (a._temRec !== b._temRec) return a._temRec ? -1 : 1;
         return a.de - b.de || ((a.diffVenc == null ? 999 : a.diffVenc) - (b.diffVenc == null ? 999 : b.diffVenc)) || a.c.localeCompare(b.c);
       });
-      var sel = cands.slice(0, excesso);
-      res.remanejamentoExcesso.push({ nome: c.nome, curto: c.curto, docsPos: c.docsPos, excesso: excesso, cedidos: sel.length, recentes: cands.length });
+      var sel = [], somaSel = 0;
+      for (var q = 0; q < cands.length && somaSel < excesso; q++) { sel.push(cands[q]); somaSel += pesoMin(cands[q]); }
+      res.remanejamentoExcesso.push({ nome: c.nome, curto: c.curto, docsPos: c.docsPos, excessoMin: Math.round(excesso), cedidosMin: Math.round(somaSel), cedidos: sel.length, recentes: cands.length });
       sel.forEach(function(d){
         (pool[d.nat] = pool[d.nat] || []).push({ d: d, origem: c });
       });
@@ -752,20 +772,24 @@
         });
         var r = recs[0];
         var take = [];
-        for (var i = 0; i < fila.length && take.length < Math.min(5, r.m.folga); i++) {
-          if (fila[i].origem.norm !== r.m.norm) take.push(i);
+        var somaTake = 0;
+        for (var i = 0; i < fila.length && take.length < 5; i++) {
+          if (fila[i].origem.norm === r.m.norm) continue;
+          var wi = pesoMin(fila[i].d);
+          if (somaTake + wi > r.m.folga) break;
+          take.push(i); somaTake += wi;
         }
         if (!take.length) { fila.forEach(function(x){ res.remanejamentoSemDestino.push(x.d); }); break; }
         var itens = [];
         for (var t = take.length - 1; t >= 0; t--) itens.unshift(fila.splice(take[t], 1)[0]);
         itens.forEach(function(x){
           var gk = x.origem.nome + '|' + r.m.nome + '|' + nat;
-          if (!gruposRem[gk]) gruposRem[gk] = { origem: x.origem.nome, origemCurto: x.origem.curto, destino: r.m.nome, destinoCurto: r.m.curto, nat: nat, itens: [], vencidos: 0, destExp: r.expAn };
+          if (!gruposRem[gk]) gruposRem[gk] = { origem: x.origem.nome, origemCurto: x.origem.curto, destino: r.m.nome, destinoCurto: r.m.curto, nat: nat, itens: [], vencidos: 0, destExp: r.expAn, destDocs: r.m.docsPos, destFolgaH: Math.max(0, r.m.folga + itens.reduce(function(a, y){ return a + pesoMin(y.d); }, 0)) / 60, origemExcessoH: Math.max(0, x.origem.cargaMin - capacidadeMin) / 60 };
           gruposRem[gk].itens.push(x.d);
           if (x.d.bucket === 'vencido' || x.d.bucket === 'hoje') gruposRem[gk].vencidos++;
           x.origem.cede++;
         });
-        r.m.folga -= itens.length; r.m.recebe += itens.length;
+        r.m.folga -= itens.reduce(function(a, x){ return a + pesoMin(x.d); }, 0); r.m.recebe += itens.length;
       }
     });
 
@@ -774,7 +798,8 @@
       g.itens.sort(function(a, b){ return ((a.diffVenc == null ? 999 : a.diffVenc) - (b.diffVenc == null ? 999 : b.diffVenc)) || a.c.localeCompare(b.c); });
       g.docs = g.itens.length;
       g.codigos = g.itens.map(function(x){ return x.c; });
-      g.motivoNeutro = g.destinoCurto + ' tem ' + g.destExp + ' análises dessa natureza no histórico e folga abaixo do teto (' + tetoWip + ' docs); ' + g.origemCurto + ' está acima do teto, e estes ' + g.docs + ' protocolo(s) estão há até 2 dias na etapa (envio em bloco homogêneo).';
+      g.minutos = Math.round(g.itens.reduce(function(a, x){ return a + pesoMin(x); }, 0));
+      g.motivoNeutro = g.destinoCurto + ' já analisou ' + g.destExp + ' desse tipo e está com a mesa leve (' + g.destDocs + ' protocolos, cabe mais ~' + f1Str(g.destFolgaH) + 'h). ' + g.origemCurto + ' está com a mesa cheia (~' + f1Str(g.origemExcessoH) + 'h a mais do que cabe). Estes ' + g.docs + ' são recentes (até 2 dias na etapa) e dão ~' + f1Str(g.minutos / 60) + 'h de trabalho.';
       return g;
     }).sort(function(a, b){ return b.docs - a.docs || b.vencidos - a.vencidos; });
     res.remanejamentoSemDestino.sort(function(a, b){ return a.c.localeCompare(b.c); });
@@ -787,42 +812,43 @@
     meta = meta || {};
     var dtBr = fmtDtBr(meta.hojeIso || hojeIsoPadrao());
     var L = [];
-    L.push('LISTA DE REMANEJAMENTO E DIRECIONAMENTO (RI) — ' + dtBr);
-    L.push('Base: ' + res.total + ' protocolos únicos vigentes | Prazo legal: 20 dias úteis a partir do Ingresso | Regra fixa: docs com 4+ dias na etapa permanecem na mesa atual.');
+    L.push('LISTA DE REMANEJAMENTO (RI) — ' + dtBr + ' — para o TI mover entre mesas');
+    L.push('Base: ' + res.total + ' protocolos vigentes. Prazo conferido pelos 20 dias úteis a partir do Ingresso.');
+    L.push('Critério: só mudam de mesa protocolos recentes (até 2 dias na etapa; minutas até 3). Os parados há mais tempo ficam com quem está com eles. Quem recebe já fez aquele tipo antes e está com a mesa mais leve. As horas são estimativa pelo histórico da equipe.');
     L.push('');
 
-    L.push('1) TROCA CORINGA (Minutas recentes -> Coringa para liberar Análise)');
+    L.push('PARTE 1 — MINUTAS QUE PASSAM PARA QUEM SÓ FAZ MINUTA');
     if (res.trocaCoringa && res.trocaCoringa.length) {
       res.trocaCoringa.forEach(function(g, i){
-        L.push((i + 1) + '. Passar ' + g.docs + ' minuta(s) de ' + g.nat + ' | De: ' + g.origemCurto + ' -> Para: ' + g.destinoCurto);
+        L.push((i + 1) + '. De ' + g.origemCurto + ' para ' + g.destinoCurto + ' — ' + g.docs + ' minuta(s) de ' + g.nat);
         L.push('   Protocolos: ' + g.codigos.join(', '));
-        L.push('   Motivo: ' + g.motivoNeutro);
+        L.push('   Por quê: ' + g.motivoNeutro);
       });
     } else {
-      L.push('• Nenhuma minuta elegível (<= 3 dias na etapa) em mesa híbrida neste pacote.');
+      L.push('• Nenhuma minuta recente para passar.');
     }
     L.push('');
 
-    L.push('2) REMANEJAMENTO DE ANÁLISES RECENTES (<= 2 dias na etapa, mesas acima do teto -> mesas com folga e experiência)');
+    L.push('PARTE 2 — ANÁLISES RECENTES QUE SAEM DE MESA CHEIA PARA MESA COM ESPAÇO');
     if (res.remanejamentoAnalise && res.remanejamentoAnalise.length) {
       res.remanejamentoAnalise.forEach(function(g, i){
-        L.push((i + 1) + '. Passar ' + g.docs + ' análise(s) de ' + g.nat + ' | De: ' + g.origemCurto + ' -> Para: ' + g.destinoCurto);
+        L.push((i + 1) + '. De ' + g.origemCurto + ' para ' + g.destinoCurto + ' — ' + g.docs + ' análise(s) de ' + g.nat);
         L.push('   Protocolos: ' + g.codigos.join(', '));
-        L.push('   Motivo: ' + g.motivoNeutro);
+        L.push('   Por quê: ' + g.motivoNeutro);
       });
-      if (res.remanejamentoSemDestino && res.remanejamentoSemDestino.length) L.push('• Sem destino elegível (decisão da gestão): ' + res.remanejamentoSemDestino.map(function(x){ return x.c; }).join(', '));
+      if (res.remanejamentoSemDestino && res.remanejamentoSemDestino.length) L.push('• Sem ninguém com espaço e experiência (decisão sua): ' + res.remanejamentoSemDestino.map(function(x){ return x.c; }).join(', '));
     } else {
-      L.push('• Nenhuma mesa acima do teto com análise recente (<= 2 dias) a remanejar neste pacote.');
+      L.push('• Nenhuma mesa cheia com análise recente para passar.');
     }
     L.push('');
 
-    L.push('3) ENTRADA NOVA NA ANÁLISE (em blocos de 3 a 5 iguais, respeitando experiência na etapa)');
+    L.push('PARTE 3 — PROCESSO NOVO QUE CHEGAR: PARA QUEM MANDAR, POR TIPO');
     if (res.matriz && res.matriz.length) {
       res.matriz.forEach(function(m, i){
-        var dest = m.titulares.length ? m.titulares.map(function(x){ return x.curto; }).join(' / ') : 'Avaliação da gestão';
-        var rsv = m.reserva.length ? (' (Reserva: ' + m.reserva.map(function(x){ return x.curto; }).join(', ') + ')') : '';
-        L.push((i + 1) + '. ' + m.nat + ' (fila atual: ' + m.docs + (m.venc ? ', ' + m.venc + ' venc.' : '') + ') -> Direcionar para: ' + dest + rsv);
-        L.push('   Motivo: ' + m.motivoNeutro);
+        var dest = m.titulares.length ? m.titulares.map(function(x){ return x.curto; }).join(' ou ') : 'decisão sua';
+        var rsv = m.reserva.length ? (' (se não puder: ' + m.reserva.map(function(x){ return x.curto; }).join(', ') + ')') : '';
+        L.push((i + 1) + '. ' + m.nat + ' (hoje ' + m.docs + ' na fila' + (m.venc ? ', ' + m.venc + ' vencido(s)' : '') + '): ' + dest + rsv);
+        L.push('   Por quê: ' + m.motivoNeutro);
       });
     }
     return L.join('\n');
@@ -877,29 +903,29 @@
     if (!filtroPessoaNorm) {
       pages.push(
         '<section class="page"><div>' +
-        '<div class="hdr"><div><span class="tag">Gestão · Fila Viva</span><h1>Plano do Dia: Remanejamento &amp; Capacidade</h1><div class="sub">Foto de ' + escSafe(dtBr) + ' · ' + res.total + ' protocolos únicos · base histórica ' + escSafe(ms) + '</div></div><div class="hdr-r"><strong>CRCO · RI</strong><br>Painel SGQ v' + FV_VER + '</div></div>' +
+        '<div class="hdr"><div><span class="tag">Gestão · Fila Viva</span><h1>Plano do dia: quem passa o quê</h1><div class="sub">Foto de ' + escSafe(dtBr) + ' · ' + res.total + ' protocolos únicos · base histórica ' + escSafe(ms) + '</div></div><div class="hdr-r"><strong>CRCO · RI</strong><br>Painel SGQ v' + FV_VER + '</div></div>' +
         '<div class="kpis">' +
           '<div class="kpi"><div class="l">Fila Única (RI)</div><div class="v">' + res.total + '</div><div class="s">' + res.filaAnalise + ' Anál. · ' + res.filaReanalise + ' Re-An. · ' + res.filaMinuta + ' Min.</div></div>' +
-          '<div class="kpi alert"><div class="l">Urgentes (&le;3 d.u.)</div><div class="v">' + (res.vencidos + res.hoje + res.em3d) + '</div><div class="s">' + res.vencidos + ' venc. · ' + res.hoje + ' hoje · ' + res.em3d + ' em 1–3d</div></div>' +
-          '<div class="kpi warn"><div class="l">Revisão (Fixa)</div><div class="v">' + res.filaRevisao + '</div><div class="s">Travados 5+d na fila: ' + res.parados5d + '</div></div>' +
-          '<div class="kpi ok"><div class="l">Modo Lote (6m)</div><div class="v">' + (lG && lG.medMin != null ? f1Str(lG.medMin) + ' min' : '—') + '</div><div class="s">vs ' + (aG && aG.medMin != null ? f1Str(aG.medMin) + ' min' : '—') + ' alternado</div></div>' +
+          '<div class="kpi alert"><div class="l">Vencidos ou até 3 d.u.</div><div class="v">' + (res.vencidos + res.hoje + res.em3d) + '</div><div class="s">' + res.vencidos + ' venc. · ' + res.hoje + ' hoje · ' + res.em3d + ' em 1–3d</div></div>' +
+          '<div class="kpi warn"><div class="l">Em revisão</div><div class="v">' + res.filaRevisao + '</div><div class="s">Travados 5+d na fila: ' + res.parados5d + '</div></div>' +
+          '<div class="kpi ok"><div class="l">Um tipo por vez (6m)</div><div class="v">' + (lG && lG.medMin != null ? f1Str(lG.medMin) + ' min' : '—') + '</div><div class="s">vs ' + (aG && aG.medMin != null ? f1Str(aG.medMin) + ' min' : '—') + ' alternado</div></div>' +
         '</div>' +
-        '<div class="banner"><strong>Regras automáticas:</strong> (1) docs com 4+d não mudam de mesa; (2) Análise só vai para quem já analisou a natureza e prazo legal de 20 d.u. pelo Ingresso; (3) <strong>Alton</strong> atua como coringa exclusivo de Minuta para liberar Análise; (4) blocos de ataque de 3 a 5 iguais.</div>' +
-        '<h2>1. Troca Coringa (Minutas recentes &rarr; Coringa)</h2>' +
+        '<div class="banner"><strong>Como ler:</strong> só mudam de mesa os protocolos recentes; os parados há mais tempo ficam com quem está. Quem recebe já fez aquele tipo antes. Prazo conferido em 20 dias úteis desde o Ingresso. Horas são estimativa pelo histórico da equipe.</div>' +
+        '<h2>1. Minutas que passam para quem só faz minuta</h2>' +
         (res.trocaCoringa.length ?
           '<table><thead><tr><th>De &rarr; Para</th><th>Natureza</th><th class="numc">Qtd</th><th>Protocolos</th><th>Motivo</th></tr></thead><tbody>' +
           res.trocaCoringa.map(function(g){
             return '<tr><td><b>' + escSafe(g.origemCurto) + ' &rarr; ' + escSafe(g.destinoCurto) + '</b></td><td>' + escSafe(g.nat) + '</td><td class="numc">' + g.docs + '</td><td>' + escSafe(g.codigos.join(', ')) + '</td><td>' + escSafe(g.motivoNeutro) + '</td></tr>';
           }).join('') + '</tbody></table>' :
           '<p style="font-size:8pt;margin-bottom:6px">Nenhuma minuta recente (&le;3d) em mesa híbrida elegível neste pacote.</p>') +
-        '<h2>2. Remanejamento de Análises recentes (&le;2d) de mesas acima do teto</h2>' +
+        '<h2>2. Análises recentes: de mesa cheia para mesa com espaço</h2>' +
         (res.remanejamentoAnalise.length ?
           '<table><thead><tr><th>De &rarr; Para</th><th>Natureza</th><th class="numc">Qtd</th><th>Protocolos</th><th>Motivo</th></tr></thead><tbody>' +
           res.remanejamentoAnalise.map(function(g){
             return '<tr><td><b>' + escSafe(g.origemCurto) + ' &rarr; ' + escSafe(g.destinoCurto) + '</b></td><td>' + escSafe(g.nat) + '</td><td class="numc">' + g.docs + '</td><td>' + escSafe(g.codigos.join(', ')) + '</td><td>' + escSafe(g.motivoNeutro) + '</td></tr>';
           }).join('') + '</tbody></table>' + (res.remanejamentoSemDestino.length ? '<p style="font-size:7.6pt;margin-bottom:6px">Sem destino elegível (gestão): ' + escSafe(res.remanejamentoSemDestino.map(function(x){ return x.c; }).join(', ')) + '</p>' : '') :
-          '<p style="font-size:8pt;margin-bottom:6px">Nenhuma mesa acima do teto com análise recente (&le;2d) a remanejar.</p>') +
-        '<h2>3. Entrada Nova na Análise (por experiência comprovada)</h2>' +
+          '<p style="font-size:8pt;margin-bottom:6px">Nenhuma mesa cheia com análise recente para passar.</p>') +
+        '<h2>3. Processo novo que chegar: para quem mandar</h2>' +
         '<table><thead><tr><th>Natureza</th><th class="numc">Fila</th><th class="numc">Venc.</th><th>Direcionar para</th><th>Reserva</th><th>Motivo operacional</th></tr></thead><tbody>' +
         res.matriz.slice(0, 9).map(function(m){
           var tit = m.titulares.length ? m.titulares.map(function(x){ return '<b>' + escSafe(x.curto) + '</b> (' + x.expAn + ' an.)'; }).join(', ') : 'Gestão';
@@ -921,45 +947,45 @@
       var at = c.ataque;
       var errs = pf ? pf.topErros : [];
       var pagNum = filtroPessoaNorm ? 1 : (2 + idx);
-      var tagTxt = c.soMinuta ? 'Ordem de Ataque · Coringa Minuta' : (c.ehRevisor ? 'Ordem de Ataque · Revisão Oficial' : 'Ordem de Ataque · Análise / Minuta');
+      var tagTxt = c.soMinuta ? 'Lista do dia · só faz minuta' : (c.ehRevisor ? 'Lista do dia · revisão' : 'Lista do dia');
 
       pages.push(
         '<section class="page"><div>' +
         '<div class="hdr"><div><span class="tag or">' + tagTxt + '</span><h1>' + escSafe(c.nome) + '</h1><div class="sub">Mesa de ' + escSafe(dtBr) + ': <b>' + c.docs + ' protocolos</b> (' + escSafe(c.etapasTxt) + ')</div></div><div class="hdr-r"><strong>' + escSafe(c.status) + '</strong><br>' + (pf && pf.lote && pf.lote.n >= 10 ? 'Lote 6m: ' + f1Str(pf.lote.medMin) + ' min' : '') + '</div></div>' +
         '<div class="kpis">' +
-          '<div class="kpi ' + (at.n1 ? 'alert' : 'ok') + '"><div class="l">1º Urgentes</div><div class="v">' + at.n1 + '</div><div class="s">Vencidos, hoje ou &le;3d</div></div>' +
-          '<div class="kpi ' + (at.n2 ? 'warn' : 'ok') + '"><div class="l">2º Parados 5+d</div><div class="v">' + at.n2 + '</div><div class="s">Destravar na etapa</div></div>' +
-          '<div class="kpi ok"><div class="l">3º Em Lote</div><div class="v">' + at.n3 + '</div><div class="s">Em ' + at.lotes.length + ' bloco(s) de 3–5</div></div>' +
+          '<div class="kpi ' + (at.n1 ? 'alert' : 'ok') + '"><div class="l">Faça primeiro</div><div class="v">' + at.n1 + '</div><div class="s">Vencido ou até 3 d.u.</div></div>' +
+          '<div class="kpi ' + (at.n2 ? 'warn' : 'ok') + '"><div class="l">Depois</div><div class="v">' + at.n2 + '</div><div class="s">Parados há 5+ dias</div></div>' +
+          '<div class="kpi ok"><div class="l">Por último</div><div class="v">' + at.n3 + '</div><div class="s">Um tipo por vez</div></div>' +
           '<div class="kpi"><div class="l">Ritmo (6m)</div><div class="v">' + (pf && pf.lote && pf.lote.medMin != null ? f1Str(pf.lote.medMin) + 'm' : '—') + '</div><div class="s">' + (pf && pf.tarde && pf.tarde.taxa != null ? 'Tarde ' + f1Str(pf.tarde.taxa) + '% erro' : 'Base histórica') + '</div></div>' +
         '</div>' +
 
-        '<div class="step u"><div class="step-h"><span class="num">1</span><span>Atacar primeiro — Urgentes (vencidos, hoje ou até 3 dias)</span><span class="cnt">' + at.n1 + ' protocolo(s)</span></div>' +
-          (at.n1 ? '<div class="pills">' + fvRenderCodPillsPrint(at.passo1) + '</div>' : '<div style="font-size:7.8pt;color:#475569">Nenhum protocolo vencido ou vencendo em até 3 dias na sua mesa.</div>') +
+        '<div class="step u"><div class="step-h"><span class="num">1</span><span>Faça primeiro — vencidos ou vencendo em até 3 dias úteis</span><span class="cnt">' + at.n1 + ' protocolo(s)</span></div>' +
+          (at.n1 ? '<div class="pills">' + fvRenderCodPillsPrint(at.passo1) + '</div>' : '<div style="font-size:7.8pt;color:#475569">Nada vencido ou vencendo na sua mesa.</div>') +
         '</div>' +
 
-        (at.n2 ? '<div class="step p"><div class="step-h"><span class="num">2</span><span>Destravar em seguida — Parados há 5+ dias na etapa</span><span class="cnt">' + at.n2 + ' protocolo(s)</span></div><div class="pills">' + fvRenderCodPillsPrint(at.passo2) + '</div></div>' : '') +
+        (at.n2 ? '<div class="step p"><div class="step-h"><span class="num">2</span><span>Depois — parados há 5 dias ou mais</span><span class="cnt">' + at.n2 + ' protocolo(s)</span></div><div class="pills">' + fvRenderCodPillsPrint(at.passo2) + '</div></div>' : '') +
 
-        '<div class="step"><div class="step-h"><span class="num">' + (at.n2 ? '3' : '2') + '</span><span>Executar em lotes homogêneos (blocos de 3 a 5 iguais, sem alternar)</span><span class="cnt">' + at.n3 + ' protocolo(s)</span></div>' +
+        '<div class="step"><div class="step-h"><span class="num">' + (at.n2 ? '3' : '2') + '</span><span>Por último — faça em sequência, um tipo de cada vez</span><span class="cnt">' + at.n3 + ' protocolo(s)</span></div>' +
           (at.lotes.length ? at.lotes.slice(0, 7).map(function(l){
             return '<div class="lot"><div class="lot-t"><span>' + escSafe(l.nat) + (l.sub ? ' · Bloco ' + l.sub : '') + '</span><span>' + l.itens.length + ' doc(s)</span></div><div class="pills">' + fvRenderCodPillsPrint(l.itens) + '</div></div>';
-          }).join('') + (at.lotes.length > 7 ? '<div class="lot"><div class="lot-t"><span>+ ' + (at.lotes.length - 7) + ' bloco(s) adicionais no Painel SGQ</span></div></div>' : '') : '<div style="font-size:7.8pt;color:#475569">Todos os protocolos já estão nos passos prioritários acima.</div>') +
+          }).join('') + (at.lotes.length > 7 ? '<div class="lot"><div class="lot-t"><span>+ ' + (at.lotes.length - 7) + ' grupo(s) a mais no Painel SGQ</span></div></div>' : '') : '<div style="font-size:7.8pt;color:#475569">Todos os protocolos já estão nos passos prioritários acima.</div>') +
         '</div>' +
 
         '<div class="g2">' +
-          '<div class="box"><h3>Checklist de 30s antes de avançar</h3><ul class="chk">' +
+          '<div class="box"><h3>Confira antes de avançar</h3><ul class="chk">' +
             (errs.length ? errs.map(function(e){ return '<li><b>' + escSafe(e.cat) + '</b> (' + e.q + ' no último semestre)</li>'; }).join('') : '<li>Conferir partes, valores, anexos GED e atos da OS antes de avançar etapa.</li>') +
           '</ul></div>' +
-          '<div class="box"><h3>Dica da sua Braquistócrona</h3><p style="font-size:7.9pt;color:#334155">' +
+          '<div class="box"><h3>Dica de ritmo</h3><p style="font-size:7.9pt;color:#334155">' +
             (at.dicaRitmo ? escSafe(at.dicaRitmo) + '<br>' : 'Agrupar 3 a 5 iguais evita troca de contexto e reduz erro.<br>') +
             (at.dicaHora ? escSafe(at.dicaHora) : 'Sempre que possível, concentrar atos complexos no bloco da tarde (14h–16h).') +
           '</p></div>' +
         '</div>' +
-        '</div><div class="ftr"><span>CRCO · SGQ · Folha de Ataque gerada em ' + escSafe(dtBr) + '</span><span>Página ' + pagNum + '</span></div></section>'
+        '</div><div class="ftr"><span>CRCO · SGQ · Lista do dia gerada em ' + escSafe(dtBr) + '</span><span>Página ' + pagNum + '</span></div></section>'
       );
     });
 
-    return '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Ordem de Ataque · Fila Viva CRCO</title><style>' + css + '</style></head><body>' +
-      '<div class="bar"><span><strong>CRCO · SGQ</strong> — Ordem de Ataque A4 (' + pages.length + ' página' + (pages.length > 1 ? 's' : '') + ')</span><button onclick="window.print()">Salvar PDF / Imprimir (A4)</button></div>' +
+    return '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Lista do dia · Fila viva CRCO</title><style>' + css + '</style></head><body>' +
+      '<div class="bar"><span><strong>CRCO · SGQ</strong> — Lista do dia A4 (' + pages.length + ' página' + (pages.length > 1 ? 's' : '') + ')</span><button onclick="window.print()">Salvar PDF / Imprimir (A4)</button></div>' +
       pages.join('') + '</body></html>';
   }
 
@@ -1089,7 +1115,7 @@
     h.push('<input type="file" id="fvFileIn" accept=".xlsx,.xls" multiple hidden>');
 
     h.push('<div class="seg" role="group" aria-label="Visão da fila viva" style="margin-bottom:14px">' +
-      [['ataque','Ordem de ataque (' + res.colaboradores.length + ')'],['remanejamento','Remanejamento (' + (res.trocaCoringa.length + res.remanejamentoAnalise.length) + ' troca' + ((res.trocaCoringa.length + res.remanejamentoAnalise.length) === 1 ? '' : 's') + ')'],['raiox','Raio-X da fila']].map(function(a){
+      [['ataque','Lista do dia (' + res.colaboradores.length + ')'],['remanejamento','Para o TI (' + (res.trocaCoringa.length + res.remanejamentoAnalise.length) + ' troca' + ((res.trocaCoringa.length + res.remanejamentoAnalise.length) === 1 ? '' : 's') + ')'],['raiox','Resumo da fila']].map(function(a){
         return '<button type="button" class="segb" data-fvsub="' + a[0] + '" aria-pressed="' + (fvState.subAba === a[0]) + '">' + a[1] + '</button>';
       }).join('') +
       '</div>');
@@ -1099,31 +1125,31 @@
       res.colaboradores.forEach(function(c){
         var at = c.ataque, pf = c.perfil, errs = pf ? pf.topErros : [];
         h.push('<article class="fv-card">');
-        h.push('<div class="fv-card-h"><div><h3>' + escSafe(c.nome) + '</h3><div class="fv-sub"><span class="pill ' + c.cls + '">' + escSafe(c.status) + '</span><span>' + c.docs + ' docs · ' + c.venc + ' venc. · ' + c.p5d + ' parados</span></div></div>' +
+        h.push('<div class="fv-card-h"><div><h3>' + escSafe(c.nome) + '</h3><div class="fv-sub"><span class="pill ' + c.cls + '">' + escSafe(c.status) + '</span><span>' + c.docs + ' protocolos · ~' + f1Str(c.minTotal / 60) + 'h · ' + c.venc + ' vencido(s)</span></div></div>' +
           '<button type="button" class="btn sm" data-fvpdf="' + escSafe(c.norm) + '" title="Gerar PDF A4 só desta pessoa">PDF</button></div>');
 
-        h.push('<div class="fv-step urg"><div class="fv-step-h"><span class="fv-num">1</span><span>Urgentes (vencidos, hoje ou &le;3d)</span><span class="fv-cnt">' + at.n1 + '</span></div>' +
-          (at.n1 ? fvChipsCodigos(at.passo1) : '<span class="hint" style="margin:0">Nenhum urgente na mesa.</span>') + '</div>');
+        h.push('<div class="fv-step urg"><div class="fv-step-h"><span class="fv-num">1</span><span>Faça primeiro (vencido ou vence em até 3 dias úteis)</span><span class="fv-cnt">' + at.n1 + '</span></div>' +
+          (at.n1 ? fvChipsCodigos(at.passo1) : '<span class="hint" style="margin:0">Nada vencido ou vencendo.</span>') + '</div>');
 
         if (at.n2) {
-          h.push('<div class="fv-step par"><div class="fv-step-h"><span class="fv-num">2</span><span>Destravar parados (5+ dias na etapa)</span><span class="fv-cnt">' + at.n2 + '</span></div>' +
+          h.push('<div class="fv-step par"><div class="fv-step-h"><span class="fv-num">2</span><span>Depois (parados há 5 dias ou mais)</span><span class="fv-cnt">' + at.n2 + '</span></div>' +
             fvChipsCodigos(at.passo2) + '</div>');
         }
 
-        h.push('<div class="fv-step"><div class="fv-step-h"><span class="fv-num">' + (at.n2 ? '3' : '2') + '</span><span>Lotes homogêneos (blocos de 3–5 iguais)</span><span class="fv-cnt">' + at.n3 + '</span></div>' +
+        h.push('<div class="fv-step"><div class="fv-step-h"><span class="fv-num">' + (at.n2 ? '3' : '2') + '</span><span>Por último (faça em sequência, um tipo de cada vez)</span><span class="fv-cnt">' + at.n3 + '</span></div>' +
           (at.lotes.length ? at.lotes.map(function(l){
             return '<div class="fv-lot"><div class="fv-lot-h"><span>' + escSafe(l.nat) + (l.sub ? ' · Bloco ' + l.sub : '') + '</span><span>' + l.itens.length + '</span></div>' + fvChipsCodigos(l.itens) + '</div>';
           }).join('') : '<span class="hint" style="margin:0">Todos os protocolos já estão nos passos prioritários.</span>') + '</div>');
 
         h.push('<div class="fv-chk">' +
           (at.dicaRitmo ? '<div><b>Ritmo:</b> ' + escSafe(at.dicaRitmo) + (at.dicaHora ? ' ' + escSafe(at.dicaHora) : '') + '</div>' : '') +
-          '<div><b>Checklist 30s:</b> ' + (errs.length ? errs.map(function(e){ return escSafe(e.cat) + ' (' + e.q + ')'; }).join(' · ') : 'Partes, valores, anexos GED e atos da OS.') + '</div>' +
+          '<div><b>Confira antes de avançar:</b> ' + (errs.length ? errs.map(function(e){ return escSafe(e.cat) + ' (' + e.q + ')'; }).join(' · ') : 'Partes, valores, anexos GED e atos da OS.') + '</div>' +
         '</div>');
         h.push('</article>');
       });
       h.push('</div>');
     } else if (fvState.subAba === 'remanejamento') {
-      h.push('<div class="sub-h">1. Troca Coringa (Minutas recentes &le;3d &rarr; Alton para liberar Análise)</div>');
+      h.push('<div class="sub-h">1. Minutas que passam para quem só faz minuta</div>');
       if (res.trocaCoringa.length) {
         h.push('<div style="display:grid;gap:10px;margin-bottom:14px">' + res.trocaCoringa.map(function(g){
           return '<div class="fv-rem-card"><div class="fv-rem-h"><b>' + escSafe(g.origemCurto) + ' &rarr; ' + escSafe(g.destinoCurto) + ' · ' + escSafe(g.nat) + '</b><span class="pill warn">' + g.docs + ' minuta(s)</span></div>' +
@@ -1131,43 +1157,43 @@
             '<div class="hint" style="margin:0">' + escSafe(g.motivoNeutro) + '</div></div>';
         }).join('') + '</div>');
       } else {
-        h.push('<p class="hint" style="margin-bottom:14px">Nenhuma minuta recente (&le;3 dias) em mesa híbrida elegível para o Coringa.</p>');
+        h.push('<p class="hint" style="margin-bottom:14px">Nenhuma minuta recente para passar.</p>');
       }
 
-      h.push('<div class="sub-h">2. Remanejamento de Análises recentes (&le;2d na etapa) de mesas acima do teto WIP</div>');
+      h.push('<div class="sub-h">2. Análises recentes que saem de mesa cheia para mesa com espaço</div>');
       if (res.remanejamentoAnalise.length) {
         h.push('<div style="display:grid;gap:10px;margin-bottom:14px">' + res.remanejamentoAnalise.map(function(g){
           return '<div class="fv-rem-card"><div class="fv-rem-h"><b>' + escSafe(g.origemCurto) + ' &rarr; ' + escSafe(g.destinoCurto) + ' · ' + escSafe(g.nat) + '</b><span class="pill warn">' + g.docs + ' análise(s)</span></div>' +
             fvChipsCodigos(g.itens) +
             '<div class="hint" style="margin:0">' + escSafe(g.motivoNeutro) + '</div></div>';
         }).join('') + '</div>');
-        if (res.remanejamentoSemDestino.length) h.push('<p class="hint" style="margin-bottom:14px">Sem destino elegível (decisão da gestão): ' + res.remanejamentoSemDestino.map(function(x){ return escSafe(x.c); }).join(', ') + '</p>');
+        if (res.remanejamentoSemDestino.length) h.push('<p class="hint" style="margin-bottom:14px">Sem ninguém com espaço e experiência (decisão sua): ' + res.remanejamentoSemDestino.map(function(x){ return escSafe(x.c); }).join(', ') + '</p>');
       } else {
-        h.push('<p class="hint" style="margin-bottom:14px">Nenhuma mesa acima do teto (' + FV_CFG.tetoWip + ' docs) com análise recente (&le;2 dias) para remanejar.</p>');
+        h.push('<p class="hint" style="margin-bottom:14px">Nenhuma mesa cheia com análise recente para passar.</p>');
       }
 
-      h.push('<div class="sub-h">3. Direcionamento de entrada nova na Análise (experiência comprovada)</div><div class="tbl-wrap" style="margin-bottom:14px"><table><thead><tr><th>Natureza</th><th>Fila</th><th>Venc.</th><th style="text-align:left">Titulares (exp. Análise)</th><th style="text-align:left">Reserva</th><th style="text-align:left">Motivo neutro</th></tr></thead><tbody>' +
+      h.push('<div class="sub-h">3. Processo novo que chegar: para quem mandar, por tipo</div><div class="tbl-wrap" style="margin-bottom:14px"><table><thead><tr><th>Tipo</th><th>Fila</th><th>Venc.</th><th style="text-align:left">Mandar para (já analisou)</th><th style="text-align:left">Se não puder</th><th style="text-align:left">Por quê</th></tr></thead><tbody>' +
         res.matriz.map(function(m){
-          var tit = m.titulares.length ? m.titulares.map(function(x){ return '<b>' + escSafe(x.curto) + '</b> (' + x.expAn + ' an.)'; }).join(' · ') : '<span class="mut">Decisão da gestão</span>';
+          var tit = m.titulares.length ? m.titulares.map(function(x){ return '<b>' + escSafe(x.curto) + '</b> (' + x.expAn + ' an.)'; }).join(' · ') : '<span class="mut">Decisão sua</span>';
           var rsv = m.reserva.length ? m.reserva.map(function(x){ return escSafe(x.curto) + ' (' + x.expAn + ' an.)'; }).join(', ') : '—';
           return '<tr><td><b>' + escSafe(m.nat) + '</b></td><td class="num">' + m.docs + '</td><td class="num">' + m.venc + '</td><td class="tl">' + tit + '</td><td class="tl">' + rsv + '</td><td class="tl">' + escSafe(m.motivoNeutro) + '</td></tr>';
         }).join('') + '</tbody></table></div>');
 
-      h.push('<details><summary style="cursor:pointer;font-weight:600;font-size:13px">Ver texto pronto para copiar e colar no Teams/WhatsApp</summary><pre style="white-space:pre-wrap;background:var(--surface-2);border:1px solid var(--line);border-radius:8px;padding:10px;margin-top:6px;font-size:12.5px">' + escSafe(textoRem) + '</pre></details>');
+      h.push('<details><summary style="cursor:pointer;font-weight:600;font-size:13px">Texto pronto para mandar ao TI (copiar e colar)</summary><pre style="white-space:pre-wrap;background:var(--surface-2);border:1px solid var(--line);border-radius:8px;padding:10px;margin-top:6px;font-size:12.5px">' + escSafe(textoRem) + '</pre></details>');
     } else {
       h.push('<div class="kpis" style="margin-bottom:16px">' +
         kpi('Fila única (RI)', String(res.total), res.filaAnalise + ' Análise · ' + res.filaReanalise + ' Re-Análise · ' + res.filaMinuta + ' Minuta', 'hero') +
         kpi('Vencidos + hoje', String(res.vencidos + res.hoje), res.vencidos + ' vencidos · ' + res.hoje + ' hoje · ' + res.em3d + ' em 1–3d', '') +
-        kpi('Revisão (restrição)', String(res.filaRevisao), 'Oficial + Prévia ONR', '') +
-        kpi('Travados (5+d)', String(res.parados5d), 'Cobrar sem redistribuir', '') +
+        kpi('Em revisão', String(res.filaRevisao), 'Fica com quem revisa', '') +
+        kpi('Parados há 5+ dias', String(res.parados5d), 'Ficam com quem está', '') +
         '</div>');
 
-      h.push('<div class="sub-h">Funil por etapa</div><div class="tbl-wrap" style="margin-bottom:16px"><table><thead><tr><th>Etapa</th><th>Docs</th><th>%</th><th>Vencidos</th><th>&le; 3d</th><th>Med. etapa</th><th>Máx. etapa</th><th>Med. vigente</th></tr></thead><tbody>' +
+      h.push('<div class="sub-h">Quantos em cada etapa</div><div class="tbl-wrap" style="margin-bottom:16px"><table><thead><tr><th>Etapa</th><th>Docs</th><th>%</th><th>Vencidos</th><th>&le; 3d</th><th>Med. etapa</th><th>Máx. etapa</th><th>Med. vigente</th></tr></thead><tbody>' +
         res.etapas.map(function(e){
           return '<tr><td><b>' + escSafe(e.etapa) + '</b></td><td class="num">' + e.docs + '</td><td class="num">' + pct(e.pct) + '</td><td class="num">' + e.venc + '</td><td class="num">' + e.prox + '</td><td class="num">' + f1(e.medDe) + ' d</td><td class="num">' + Math.round(e.maxDe) + ' d</td><td class="num">' + f1(e.medDv) + ' d</td></tr>';
         }).join('') + '</tbody></table></div>');
 
-      h.push('<div class="sub-h">Cobrança cirúrgica — protocolos com 5+ dias na etapa (' + res.travados.length + ')</div>');
+      h.push('<div class="sub-h">Parados há 5 dias ou mais na etapa (' + res.travados.length + ')</div>');
       if (res.travados.length) {
         h.push('<div class="tbl-wrap"><table><thead><tr><th>Código</th><th>Dias etapa</th><th>Dias vig.</th><th>Vencimento</th><th style="text-align:left">Etapa</th><th style="text-align:left">Responsável</th><th style="text-align:left">Natureza</th></tr></thead><tbody>' +
           res.travados.map(function(t){
