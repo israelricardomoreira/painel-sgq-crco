@@ -1,14 +1,15 @@
-/* Painel SGQ · CRCO — js/filaviva.js (0.38.2: Processo › Fila viva — 100% automática, Ordem de Ataque visual e PDF A4 editorial)
+/* Painel SGQ · CRCO — js/filaviva.js (0.38.3: Processo › Fila viva — 100% automática, Ordem de Ataque visual e PDF A4 editorial)
  * Analisa pacotes exportados de "Documentos Vigentes" do VHL sem gravar nada no Supabase (zero persistência, zero solicitante/LGPD).
  * Regras automáticas: (1) zero incentivo perverso (não redistribui 4+d); (2) só remaneja Análise para quem tem experiência comprovada na etapa Análise;
  * (3) Coringa da Minuta (Alton) absorve minutas recentes de analistas híbridos para liberar Análise; (4) Ordem de Ataque individual e PDF A4 pronto. */
 (function(global){
-  var FV_VER = '0.38.2';
-  if (typeof window !== 'undefined') (window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/filaviva.js']='0.38.2';
+  var FV_VER = '0.38.3';
+  if (typeof window !== 'undefined') (window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/filaviva.js']='0.38.3';
 
   var M = (typeof Motor !== 'undefined') ? Motor : (typeof require === 'function' ? require('../motor.js') : null);
   var SIMPLE_RX = /contrato - pmcmv|onr - contrato|requerimento averbacao|leilao negativo|baixa alienacao|estado civil/i;
 
+  var FV_PRAZO_LEGAL_DU = 20;
   var FV_CFG = { tetoWip: 35, tetoPar: 5, minExpAnalise: 5, soMinutaTxt: 'Alton' };
 
   function semAcentoSafe(s){ return M ? M.semAcento(s) : String(s == null ? '' : s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim(); }
@@ -49,9 +50,15 @@
   }
 
   // 1) Processa 1 ou N arquivos de "Documentos Vigentes", deduplica por Código e descarta Solicitante/Título (LGPD)
-  function fvProcessarLinhas(listas, hojeIso, ssf){
+  // 0.38.3: a coluna Vencimento do VHL usa metas internas (5/9/10 d.u.); aqui vale o prazo legal de FV_PRAZO_LEGAL_DU dias úteis a partir do Ingresso.
+  function fvProcessarLinhas(listas, hojeIso, ssf, extras){
     var refIso = hojeIso || hojeIsoPadrao();
     var refDia = M.diaDeIso(refIso);
+    var du = M.criarCalendario(extras || []);
+    var feriados = M.feriadoSet(extras || []);
+    function diaUtilNum(d){ var w = ((d % 7) + 7 + 4) % 7; return w !== 0 && w !== 6 && !feriados[d]; }
+    // vencimento legal = 1º dia útil d com du(ing, d) = 20 (du conta [ing, d), igual ao VHL): "vence hoje" quando restam 0 d.u.
+    function vencLegal(dvIng){ var d = dvIng; while (du(dvIng, d) < FV_PRAZO_LEGAL_DU || !diaUtilNum(d)) d++; return d; }
     var porCod = {};
     var bruto = 0, dup = 0, ignorados = 0, porArq = [];
 
@@ -69,11 +76,11 @@
         bruto++; cnt++;
         if (porCod[cod]) { dup++; return; }
 
-        var dvEnc = M.paraDia(r['vencimento'], ssf);
         var dvIng = M.paraDia(r['ingresso'], ssf);
         var dvUlt = M.paraDia(r['ultima interacao'], ssf);
-        var vencIso = dvEnc != null ? M.isoDeDia(dvEnc) : '';
-        var diffVenc = dvEnc != null ? (dvEnc - refDia) : null;
+        var duCorridos = dvIng != null ? du(dvIng, refDia) : null;
+        var diffVenc = duCorridos != null ? (FV_PRAZO_LEGAL_DU - duCorridos) : null; // d.u. restantes (negativo = vencido)
+        var vencIso = dvIng != null ? M.isoDeDia(vencLegal(dvIng)) : '';
         var bucket = 'sem';
         if (diffVenc != null) {
           if (diffVenc < 0) bucket = 'vencido';
@@ -90,6 +97,7 @@
           nat: String(r['natureza'] || '(sem natureza)').trim(),
           ing: dvIng != null ? M.isoDeDia(dvIng) : '',
           venc: vencIso,
+          duCorridos: duCorridos,
           diffVenc: diffVenc,
           bucket: bucket,
           itens: Math.max(1, Math.round(toNum(r['qnt. de itens']) || 1)),
@@ -439,7 +447,10 @@
       naturezas: [],
       travados: [],
       matriz: [],
-      trocaCoringa: []
+      trocaCoringa: [],
+      remanejamentoAnalise: [],
+      remanejamentoSemDestino: [],
+      remanejamentoExcesso: []
     };
 
     var byEt = {}, byUsr = {}, byNat = {};
@@ -685,6 +696,89 @@
       }).sort(function(a, b){ return b.docs - a.docs || b.vencidos - a.vencidos; });
     }
 
+    // 0.38.3 — Remanejamento concreto de Análises recentes (<= 2d na etapa) de mesas acima do teto WIP para mesas com folga e experiência comprovada
+    var jaTrocados = {};
+    res.trocaCoringa.forEach(function(g){ g.codigos.forEach(function(c){ jaTrocados[c] = 1; }); });
+    var saidasCoringa = {};
+    res.trocaCoringa.forEach(function(g){ var k = semAcentoSafe(g.origem); saidasCoringa[k] = (saidasCoringa[k] || 0) + g.docs; });
+    res.colaboradores.forEach(function(c){
+      c.docsPos = c.docs - (saidasCoringa[c.norm] || 0);
+      c.folga = (c.soMinuta || c.ehRevisor) ? 0 : (tetoWip - c.docsPos);
+      c.recebe = 0; c.cede = 0;
+    });
+
+    function etapaAnalise(d){ var e = semAcentoSafe(d.etapa); return e.indexOf('analise') >= 0; }
+    function receptoresDe(nat, origNorm){
+      return elegiveisAnalise.map(function(pf){
+        var m = mesaPorNorm[pf.norm];
+        var expAn = (pf.analiseNat && pf.analiseNat[nat]) || 0;
+        if (!m || m.norm === origNorm || expAn < minExpAnalise) return null;
+        var nm = pf.natMap[nat];
+        return { m: m, pf: pf, expAn: expAn, taxa: (nm && nm.n >= 5) ? nm.taxa : (pf.taxa6m != null ? pf.taxa6m : 5) };
+      }).filter(Boolean);
+    }
+
+    var pool = {};
+    res.colaboradores.forEach(function(c){
+      if (c.soMinuta || c.ehRevisor) return;
+      var excesso = c.docsPos - tetoWip;
+      if (excesso <= 0) return;
+      var cands = unicos.filter(function(d){
+        return semAcentoSafe(d.usr) === c.norm && etapaAnalise(d) && d.de <= 2 && !jaTrocados[d.c];
+      });
+      cands.forEach(function(d){ d._temRec = receptoresDe(d.nat, c.norm).some(function(r){ return r.m.folga > 0 && !r.m.bateuTeto; }); });
+      cands.sort(function(a, b){
+        if (a._temRec !== b._temRec) return a._temRec ? -1 : 1;
+        return a.de - b.de || ((a.diffVenc == null ? 999 : a.diffVenc) - (b.diffVenc == null ? 999 : b.diffVenc)) || a.c.localeCompare(b.c);
+      });
+      var sel = cands.slice(0, excesso);
+      res.remanejamentoExcesso.push({ nome: c.nome, curto: c.curto, docsPos: c.docsPos, excesso: excesso, cedidos: sel.length, recentes: cands.length });
+      sel.forEach(function(d){
+        (pool[d.nat] = pool[d.nat] || []).push({ d: d, origem: c });
+      });
+    });
+
+    var gruposRem = {};
+    Object.keys(pool).forEach(function(nat){
+      var fila = pool[nat];
+      fila.sort(function(a, b){ return ((a.d.diffVenc == null ? 999 : a.d.diffVenc) - (b.d.diffVenc == null ? 999 : b.d.diffVenc)) || a.d.c.localeCompare(b.d.c); });
+      while (fila.length) {
+        var origemNorm = fila[0].origem.norm;
+        var recs = receptoresDe(nat, origemNorm).filter(function(r){ return r.m.folga > 0 && !r.m.bateuTeto; });
+        if (!recs.length) { fila.forEach(function(x){ res.remanejamentoSemDestino.push(x.d); }); break; }
+        recs.sort(function(a, b){
+          if (Math.abs(a.taxa - b.taxa) > 0.6) return a.taxa - b.taxa;
+          return (b.m.folga - a.m.folga) || (b.expAn - a.expAn);
+        });
+        var r = recs[0];
+        var take = [];
+        for (var i = 0; i < fila.length && take.length < Math.min(5, r.m.folga); i++) {
+          if (fila[i].origem.norm !== r.m.norm) take.push(i);
+        }
+        if (!take.length) { fila.forEach(function(x){ res.remanejamentoSemDestino.push(x.d); }); break; }
+        var itens = [];
+        for (var t = take.length - 1; t >= 0; t--) itens.unshift(fila.splice(take[t], 1)[0]);
+        itens.forEach(function(x){
+          var gk = x.origem.nome + '|' + r.m.nome + '|' + nat;
+          if (!gruposRem[gk]) gruposRem[gk] = { origem: x.origem.nome, origemCurto: x.origem.curto, destino: r.m.nome, destinoCurto: r.m.curto, nat: nat, itens: [], vencidos: 0, destExp: r.expAn };
+          gruposRem[gk].itens.push(x.d);
+          if (x.d.bucket === 'vencido' || x.d.bucket === 'hoje') gruposRem[gk].vencidos++;
+          x.origem.cede++;
+        });
+        r.m.folga -= itens.length; r.m.recebe += itens.length;
+      }
+    });
+
+    res.remanejamentoAnalise = Object.keys(gruposRem).map(function(k){
+      var g = gruposRem[k];
+      g.itens.sort(function(a, b){ return ((a.diffVenc == null ? 999 : a.diffVenc) - (b.diffVenc == null ? 999 : b.diffVenc)) || a.c.localeCompare(b.c); });
+      g.docs = g.itens.length;
+      g.codigos = g.itens.map(function(x){ return x.c; });
+      g.motivoNeutro = g.destinoCurto + ' tem ' + g.destExp + ' análises dessa natureza no histórico e folga abaixo do teto (' + tetoWip + ' docs); ' + g.origemCurto + ' está acima do teto, e estes ' + g.docs + ' protocolo(s) estão há até 2 dias na etapa (envio em bloco homogêneo).';
+      return g;
+    }).sort(function(a, b){ return b.docs - a.docs || b.vencidos - a.vencidos; });
+    res.remanejamentoSemDestino.sort(function(a, b){ return a.c.localeCompare(b.c); });
+
     return res;
   }
 
@@ -694,7 +788,7 @@
     var dtBr = fmtDtBr(meta.hojeIso || hojeIsoPadrao());
     var L = [];
     L.push('LISTA DE REMANEJAMENTO E DIRECIONAMENTO (RI) — ' + dtBr);
-    L.push('Base: ' + res.total + ' protocolos únicos vigentes | Regra fixa: docs com 4+ dias na etapa permanecem na mesa atual.');
+    L.push('Base: ' + res.total + ' protocolos únicos vigentes | Prazo legal: 20 dias úteis a partir do Ingresso | Regra fixa: docs com 4+ dias na etapa permanecem na mesa atual.');
     L.push('');
 
     L.push('1) TROCA CORINGA (Minutas recentes -> Coringa para liberar Análise)');
@@ -709,7 +803,20 @@
     }
     L.push('');
 
-    L.push('2) ENTRADA NOVA NA ANÁLISE (em blocos de 3 a 5 iguais, respeitando experiência na etapa)');
+    L.push('2) REMANEJAMENTO DE ANÁLISES RECENTES (<= 2 dias na etapa, mesas acima do teto -> mesas com folga e experiência)');
+    if (res.remanejamentoAnalise && res.remanejamentoAnalise.length) {
+      res.remanejamentoAnalise.forEach(function(g, i){
+        L.push((i + 1) + '. Passar ' + g.docs + ' análise(s) de ' + g.nat + ' | De: ' + g.origemCurto + ' -> Para: ' + g.destinoCurto);
+        L.push('   Protocolos: ' + g.codigos.join(', '));
+        L.push('   Motivo: ' + g.motivoNeutro);
+      });
+      if (res.remanejamentoSemDestino && res.remanejamentoSemDestino.length) L.push('• Sem destino elegível (decisão da gestão): ' + res.remanejamentoSemDestino.map(function(x){ return x.c; }).join(', '));
+    } else {
+      L.push('• Nenhuma mesa acima do teto com análise recente (<= 2 dias) a remanejar neste pacote.');
+    }
+    L.push('');
+
+    L.push('3) ENTRADA NOVA NA ANÁLISE (em blocos de 3 a 5 iguais, respeitando experiência na etapa)');
     if (res.matriz && res.matriz.length) {
       res.matriz.forEach(function(m, i){
         var dest = m.titulares.length ? m.titulares.map(function(x){ return x.curto; }).join(' / ') : 'Avaliação da gestão';
@@ -773,11 +880,11 @@
         '<div class="hdr"><div><span class="tag">Gestão · Fila Viva</span><h1>Plano do Dia: Remanejamento &amp; Capacidade</h1><div class="sub">Foto de ' + escSafe(dtBr) + ' · ' + res.total + ' protocolos únicos · base histórica ' + escSafe(ms) + '</div></div><div class="hdr-r"><strong>CRCO · RI</strong><br>Painel SGQ v' + FV_VER + '</div></div>' +
         '<div class="kpis">' +
           '<div class="kpi"><div class="l">Fila Única (RI)</div><div class="v">' + res.total + '</div><div class="s">' + res.filaAnalise + ' Anál. · ' + res.filaReanalise + ' Re-An. · ' + res.filaMinuta + ' Min.</div></div>' +
-          '<div class="kpi alert"><div class="l">Urgentes (&le;3d)</div><div class="v">' + (res.vencidos + res.hoje + res.em3d) + '</div><div class="s">' + res.vencidos + ' venc. · ' + res.hoje + ' hoje · ' + res.em3d + ' em 1–3d</div></div>' +
+          '<div class="kpi alert"><div class="l">Urgentes (&le;3 d.u.)</div><div class="v">' + (res.vencidos + res.hoje + res.em3d) + '</div><div class="s">' + res.vencidos + ' venc. · ' + res.hoje + ' hoje · ' + res.em3d + ' em 1–3d</div></div>' +
           '<div class="kpi warn"><div class="l">Revisão (Fixa)</div><div class="v">' + res.filaRevisao + '</div><div class="s">Travados 5+d na fila: ' + res.parados5d + '</div></div>' +
           '<div class="kpi ok"><div class="l">Modo Lote (6m)</div><div class="v">' + (lG && lG.medMin != null ? f1Str(lG.medMin) + ' min' : '—') + '</div><div class="s">vs ' + (aG && aG.medMin != null ? f1Str(aG.medMin) + ' min' : '—') + ' alternado</div></div>' +
         '</div>' +
-        '<div class="banner"><strong>Regras automáticas:</strong> (1) docs com 4+d não mudam de mesa; (2) Análise só vai para quem já analisou a natureza; (3) <strong>Alton</strong> atua como coringa exclusivo de Minuta para liberar Análise; (4) blocos de ataque de 3 a 5 iguais.</div>' +
+        '<div class="banner"><strong>Regras automáticas:</strong> (1) docs com 4+d não mudam de mesa; (2) Análise só vai para quem já analisou a natureza e prazo legal de 20 d.u. pelo Ingresso; (3) <strong>Alton</strong> atua como coringa exclusivo de Minuta para liberar Análise; (4) blocos de ataque de 3 a 5 iguais.</div>' +
         '<h2>1. Troca Coringa (Minutas recentes &rarr; Coringa)</h2>' +
         (res.trocaCoringa.length ?
           '<table><thead><tr><th>De &rarr; Para</th><th>Natureza</th><th class="numc">Qtd</th><th>Protocolos</th><th>Motivo</th></tr></thead><tbody>' +
@@ -785,7 +892,14 @@
             return '<tr><td><b>' + escSafe(g.origemCurto) + ' &rarr; ' + escSafe(g.destinoCurto) + '</b></td><td>' + escSafe(g.nat) + '</td><td class="numc">' + g.docs + '</td><td>' + escSafe(g.codigos.join(', ')) + '</td><td>' + escSafe(g.motivoNeutro) + '</td></tr>';
           }).join('') + '</tbody></table>' :
           '<p style="font-size:8pt;margin-bottom:6px">Nenhuma minuta recente (&le;3d) em mesa híbrida elegível neste pacote.</p>') +
-        '<h2>2. Entrada Nova na Análise (por experiência comprovada)</h2>' +
+        '<h2>2. Remanejamento de Análises recentes (&le;2d) de mesas acima do teto</h2>' +
+        (res.remanejamentoAnalise.length ?
+          '<table><thead><tr><th>De &rarr; Para</th><th>Natureza</th><th class="numc">Qtd</th><th>Protocolos</th><th>Motivo</th></tr></thead><tbody>' +
+          res.remanejamentoAnalise.map(function(g){
+            return '<tr><td><b>' + escSafe(g.origemCurto) + ' &rarr; ' + escSafe(g.destinoCurto) + '</b></td><td>' + escSafe(g.nat) + '</td><td class="numc">' + g.docs + '</td><td>' + escSafe(g.codigos.join(', ')) + '</td><td>' + escSafe(g.motivoNeutro) + '</td></tr>';
+          }).join('') + '</tbody></table>' + (res.remanejamentoSemDestino.length ? '<p style="font-size:7.6pt;margin-bottom:6px">Sem destino elegível (gestão): ' + escSafe(res.remanejamentoSemDestino.map(function(x){ return x.c; }).join(', ')) + '</p>' : '') :
+          '<p style="font-size:8pt;margin-bottom:6px">Nenhuma mesa acima do teto com análise recente (&le;2d) a remanejar.</p>') +
+        '<h2>3. Entrada Nova na Análise (por experiência comprovada)</h2>' +
         '<table><thead><tr><th>Natureza</th><th class="numc">Fila</th><th class="numc">Venc.</th><th>Direcionar para</th><th>Reserva</th><th>Motivo operacional</th></tr></thead><tbody>' +
         res.matriz.slice(0, 9).map(function(m){
           var tit = m.titulares.length ? m.titulares.map(function(x){ return '<b>' + escSafe(x.curto) + '</b> (' + x.expAn + ' an.)'; }).join(', ') : 'Gestão';
@@ -878,7 +992,7 @@
       var ign = lidos.filter(function(x){ return !x.ok; }).map(function(x){ return x.nome; });
       if (!validos.length){ if (typeof toast === 'function') toast('Nenhuma planilha reconhecida como Documentos Vigentes (precisa das colunas Código e Etapa/Dias).'); return; }
       var hoje = hojeIsoPadrao();
-      var proc = fvProcessarLinhas(validos, hoje, XLSX.SSF);
+      var proc = fvProcessarLinhas(validos, hoje, XLSX.SSF, (typeof state !== 'undefined' && state.extras) ? state.extras : []);
       fvState.arqs = proc.porArq;
       fvState.bruto = proc.bruto;
       fvState.dup = proc.dup;
@@ -975,7 +1089,7 @@
     h.push('<input type="file" id="fvFileIn" accept=".xlsx,.xls" multiple hidden>');
 
     h.push('<div class="seg" role="group" aria-label="Visão da fila viva" style="margin-bottom:14px">' +
-      [['ataque','Ordem de ataque (' + res.colaboradores.length + ')'],['remanejamento','Remanejamento (' + res.trocaCoringa.length + ' troca' + (res.trocaCoringa.length === 1 ? '' : 's') + ')'],['raiox','Raio-X da fila']].map(function(a){
+      [['ataque','Ordem de ataque (' + res.colaboradores.length + ')'],['remanejamento','Remanejamento (' + (res.trocaCoringa.length + res.remanejamentoAnalise.length) + ' troca' + ((res.trocaCoringa.length + res.remanejamentoAnalise.length) === 1 ? '' : 's') + ')'],['raiox','Raio-X da fila']].map(function(a){
         return '<button type="button" class="segb" data-fvsub="' + a[0] + '" aria-pressed="' + (fvState.subAba === a[0]) + '">' + a[1] + '</button>';
       }).join('') +
       '</div>');
@@ -1020,7 +1134,19 @@
         h.push('<p class="hint" style="margin-bottom:14px">Nenhuma minuta recente (&le;3 dias) em mesa híbrida elegível para o Coringa.</p>');
       }
 
-      h.push('<div class="sub-h">2. Direcionamento de entrada nova na Análise (experiência comprovada)</div><div class="tbl-wrap" style="margin-bottom:14px"><table><thead><tr><th>Natureza</th><th>Fila</th><th>Venc.</th><th style="text-align:left">Titulares (exp. Análise)</th><th style="text-align:left">Reserva</th><th style="text-align:left">Motivo neutro</th></tr></thead><tbody>' +
+      h.push('<div class="sub-h">2. Remanejamento de Análises recentes (&le;2d na etapa) de mesas acima do teto WIP</div>');
+      if (res.remanejamentoAnalise.length) {
+        h.push('<div style="display:grid;gap:10px;margin-bottom:14px">' + res.remanejamentoAnalise.map(function(g){
+          return '<div class="fv-rem-card"><div class="fv-rem-h"><b>' + escSafe(g.origemCurto) + ' &rarr; ' + escSafe(g.destinoCurto) + ' · ' + escSafe(g.nat) + '</b><span class="pill warn">' + g.docs + ' análise(s)</span></div>' +
+            fvChipsCodigos(g.itens) +
+            '<div class="hint" style="margin:0">' + escSafe(g.motivoNeutro) + '</div></div>';
+        }).join('') + '</div>');
+        if (res.remanejamentoSemDestino.length) h.push('<p class="hint" style="margin-bottom:14px">Sem destino elegível (decisão da gestão): ' + res.remanejamentoSemDestino.map(function(x){ return escSafe(x.c); }).join(', ') + '</p>');
+      } else {
+        h.push('<p class="hint" style="margin-bottom:14px">Nenhuma mesa acima do teto (' + FV_CFG.tetoWip + ' docs) com análise recente (&le;2 dias) para remanejar.</p>');
+      }
+
+      h.push('<div class="sub-h">3. Direcionamento de entrada nova na Análise (experiência comprovada)</div><div class="tbl-wrap" style="margin-bottom:14px"><table><thead><tr><th>Natureza</th><th>Fila</th><th>Venc.</th><th style="text-align:left">Titulares (exp. Análise)</th><th style="text-align:left">Reserva</th><th style="text-align:left">Motivo neutro</th></tr></thead><tbody>' +
         res.matriz.map(function(m){
           var tit = m.titulares.length ? m.titulares.map(function(x){ return '<b>' + escSafe(x.curto) + '</b> (' + x.expAn + ' an.)'; }).join(' · ') : '<span class="mut">Decisão da gestão</span>';
           var rsv = m.reserva.length ? m.reserva.map(function(x){ return escSafe(x.curto) + ' (' + x.expAn + ' an.)'; }).join(', ') : '—';
