@@ -133,7 +133,7 @@
 
   window.claude={ use:function(nome){ return pronto.then(function(){ return nome==='db'?dbApi:nome==='user'?userApi:nome==='downloads'?dlApi:null; }); } };
   // funções extras: backup, restauração e dados brutos
-  window.NUVEM_VERSAO='2.0.0'; // 0.11.0: conferida pelo app.js para avisar arquivos de versões diferentes
+  window.NUVEM_VERSAO='2.1.0'; // 0.11.0: conferida pelo app.js para avisar arquivos de versões diferentes
   window.nuvem={
     papel:function(){ return perfil&&perfil.papel; },
     nome:function(){ return (perfil&&perfil.nome)||(usuario&&usuario.email)||''; },
@@ -154,7 +154,14 @@
       return lerPaginado(function(){ return sb.from('docs').select('colecao,id,dados').eq('arquivado',false).in('colecao',COL_MES).lt('id',janela.corte).order('colecao').order('id'); })
         .then(function(rows){ var cols={}; rows.forEach(function(r){ (cache[r.colecao]=cache[r.colecao]||{})[r.id]=r.dados; cols[r.colecao]=1; });
           janela.completo=true; janela.temAnteriores=rows.length>0; Object.keys(cols).forEach(emitir); if (window.aoMudarJanela) window.aoMudarJanela(); return rows.length; }); },
-    lerTudo:function(){ return lerPaginado(function(){ return sb.from('docs').select('colecao,id,dados').eq('arquivado',false).order('colecao').order('id'); }); }
+    lerTudo:function(){ return lerPaginado(function(){ return sb.from('docs').select('colecao,id,dados').eq('arquivado',false).order('colecao').order('id'); }); },
+    chamarFuncao:function(nome, body){
+      if (!sb||!sb.functions) return Promise.reject(new Error('nuvem indisponível'));
+      return sb.functions.invoke(nome, {body:body}).then(function(r){
+        if (r.error) throw new Error(r.error.message||'função indisponível');
+        return r.data;
+      });
+    }
   };
 
   // ——— início ———
