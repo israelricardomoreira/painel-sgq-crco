@@ -62,12 +62,27 @@ Deno.serve(async (req: Request) => {
     }
 
     const body = await req.json();
-    const modo = body?.modo === 'feedback' ? 'feedback' : 'consulta';
+    const modo = body?.modo === 'feedback' ? 'feedback' : body?.modo === 'analise' ? 'analise' : 'consulta';
 
     let systemPrompt = '';
     let userContent = '';
 
-    if (modo === 'feedback') {
+    if (modo === 'analise') {
+      systemPrompt = [
+        'Voce eh um especialista em Gestao da Qualidade e Estatistica Aplicada a Cartorios de Registro de Imoveis (SGQ CRCO).',
+        'Recebera um JSON estritamente numerico e anonimizado (nomes mascarados como PESSOA_1, PESSOA_2, etc. — mantenha esses codigos exatamente assim na resposta!).',
+        'Faca a analise MAIS JUSTA POSSIVEL em portugues do Brasil, direto e objetivo, citando APENAS os numeros recebidos:',
+        '- Se for "comparar_pessoas": PONDERE volume x dificuldade usando "taxa_esperada_pelo_mix_pct", "desvio_ajustado_pp", "pct_atos_complexos" e "mediana_etapa_du". NUNCA puna quem pegou documentos mais dificeis se a taxa bruta parecer maior mas o "desvio_ajustado_pp" for proximo de 0 ou negativo! Respeite "amostra_pequena: true" (<30 atos) avisando para nao tirar conclusao definitiva.',
+        '- Se for grafico dinamico ou evolucao: destaque lider, dispersao/tendencia, alertas de amostra pequena (<10 casos) e evite conclusoes precipitadas.',
+        'Retorne EXCLUSIVAMENTE um JSON valido com exatamente estas 3 chaves:',
+        '{',
+        '  "leitura_justa": "2 a 4 linhas ponderando volume, complexidade/mix e tendencia de forma equilibrada",',
+        '  "pontos_atencao": "2 a 3 linhas apontando desvios reais (ou dizendo que nao ha desvios relevantes) e avisos de amostra pequena",',
+        '  "proximo_passo": "1 ou 2 acoes praticas e objetivas de gestao"',
+        '}',
+      ].join('\n');
+      userContent = JSON.stringify(body?.contexto || {});
+    } else if (modo === 'feedback') {
       systemPrompt = [
         'Voce eh um especialista em Gestao da Qualidade de Cartorio de Registro de Imoveis (SGQ CRCO, POP-SGQ-FDB-001).',
         'Recebera um resumo estritamente numerico e anonimizado de COLABORADOR.',
@@ -136,7 +151,7 @@ Deno.serve(async (req: Request) => {
           contents: [{ role: 'user', parts: [{ text: userContent }] }],
           generationConfig: {
             responseMimeType: 'application/json',
-            temperature: modo === 'feedback' ? 0.35 : 0.1,
+            temperature: modo === 'consulta' ? 0.1 : 0.3,
           },
         }),
       }
