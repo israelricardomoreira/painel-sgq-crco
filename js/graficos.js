@@ -1,5 +1,5 @@
 /* Painel SGQ · CRCO — js/graficos.js (0.12.0: o app.js foi dividido por página; tudo continua no mesmo escopo global, na ordem do index.html) */
-(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/graficos.js']='1.2.1';
+(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/graficos.js']='2.0.0';
   function mesesGraficos(){
     var s={}; [state.docs,state.cert,state.senhas,state.k9,state.inconf,state.serv].forEach(function(o){ Object.keys(o||{}).forEach(function(m){ if (/^\d{4}-\d{2}$/.test(m)) s[m]=1; }); });
     Object.keys(HIST_SEMENTE).forEach(function(m){ s[m]=1; }); Object.keys(state.kp).forEach(function(m){ if (state.kp[m]&&state.kp[m].hist) s[m]=1; });
@@ -26,7 +26,7 @@
     if (o.banda){ var up='', dn=''; (o.banda.hi||[]).forEach(function(v,i){ if (v==null||isNaN(v)) return; up+=(up?' L':'M')+x(i).toFixed(1)+','+y(v).toFixed(1); });
       for (var bj=n-1;bj>=0;bj--){ var v2=(o.banda.lo||[])[bj]; if (v2==null||isNaN(v2)) continue; dn+=' L'+x(bj).toFixed(1)+','+y(v2).toFixed(1); }
       if (up&&dn) s+='<path d="'+up+dn+' Z" style="fill:var(--ink-3);opacity:.13" pointer-events="none"/>'; }
-    if (o.meta!=null) s+='<line x1="'+pl+'" x2="'+(W-pr)+'" y1="'+y(o.meta)+'" y2="'+y(o.meta)+'" stroke="var(--ink-3)" stroke-width="1" stroke-dasharray="4 3"/><text x="'+(W-pr)+'" y="'+(y(o.meta)-4)+'" text-anchor="end" font-size="11" style="fill:var(--ink-2)">meta '+fmtG(o.meta,o.un)+'</text>';
+    if (o.meta!=null){ var ym=y(o.meta), ymTxt=ym<pt+10?ym+12:ym-4; s+='<line x1="'+pl+'" x2="'+(W-pr)+'" y1="'+ym+'" y2="'+ym+'" stroke="var(--ink-3)" stroke-width="1" stroke-dasharray="4 3"/><text x="'+(pl+4)+'" y="'+ymTxt+'" text-anchor="start" font-size="11" style="fill:var(--ink-2)">meta '+fmtG(o.meta,o.un)+'</text>'; }
     var d='', first=-1, ult=-1; vals.forEach(function(v,i){ if (v==null||isNaN(v)) return; d+=(d?' L':'M')+x(i).toFixed(1)+','+y(v).toFixed(1); if (first<0) first=i; ult=i; });
     if (first>=0&&ult>first) s+='<path d="'+d+' L'+x(ult).toFixed(1)+','+y(lo).toFixed(1)+' L'+x(first).toFixed(1)+','+y(lo).toFixed(1)+' Z" fill="url(#glg-'+gid+')" stroke="none" pointer-events="none"/>';
     s+='<path d="'+d+'" fill="none" stroke="var(--serie)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>'; // 0.12.0: um estilo só para todos os gráficos de linha
@@ -36,7 +36,7 @@
     var passo=o.passo||(n>8?2:1);
     ms.forEach(function(m,i){ var lbl=o.lbl?o.lbl(m,i):MES_AB[+m.slice(5)-1]; if ((n-1-i)%passo===0) s+='<text x="'+x(i)+'" y="'+(H-7)+'" text-anchor="middle" font-size="11" style="fill:'+(i===ult?'var(--ink);font-weight:700':'var(--ink-3)')+'">'+lbl+'</text>';
       var v=vals[i], w=n<2?W:(W-pl-pr)/(n-1), tipB=(o.banda&&o.banda.lo[i]!=null&&o.banda.hi[i]!=null?'<br>Faixa normal (p-chart): '+fmtG(o.banda.lo[i],o.un)+' a '+fmtG(o.banda.hi[i],o.un):''); s+=hitRect(x(i)-w/2,0,w,H,'<b>'+(o.tit?o.tit(m,i):compLabel(m))+'</b><br>'+o.titulo+': '+fmtG(v,o.un)+(o.extra&&o.extra[i]?'<br>'+o.extra[i]:'')+tipB+(o.meta!=null&&v!=null?'<br>'+((o.menor?v<=o.meta:v>=o.meta)?'dentro da meta':'fora da meta'):'')+(PC[i]?'<br><i>'+(o.vazio?(o.vzTxt||'poucos casos'):parcTxt(m)+': ainda vai mudar')+'</i>':''),o.go?o.go(i):(o.ir&&v!=null?goMes(m,o.ir):null)); });
-    if (ult>=0) s+='<text x="'+Math.min(x(ult),W-pr)+'" y="'+(y(vals[ult])-9)+'" text-anchor="'+(ult===n-1?'end':'middle')+'" font-size="11" font-weight="700" style="fill:var(--ink)">'+fmtG(vals[ult],o.un)+'</text>';
+    if (ult>=0){ var yu=y(vals[ult]), yLbl=yu<pt+10?yu+15:yu-9; s+='<text x="'+Math.min(x(ult),W-pr)+'" y="'+yLbl+'" text-anchor="'+(ult===n-1?'end':'middle')+'" font-size="11" font-weight="700" style="fill:var(--ink)">'+fmtG(vals[ult],o.un)+'</text>'; }
     return s+'</svg>';
   }
   // 0.25.0: comparação do Painel geral com um mês escolhido — um ponto por dia útil; dia com poucos casos = ponto vazado; clique no dia lista os registros
@@ -271,9 +271,10 @@
   // dispersão (relação entre duas variáveis) · pontos {x,y,nome,r?,cor?}
   function gDispersao(pts, o){
     o=o||{}; pts=pts.filter(function(p){ return p.x!=null&&p.y!=null&&!isNaN(p.x)&&!isNaN(p.y); }); if (pts.length<2) return '<div class="gm-vazio">Poucos dados para relacionar</div>';
-    var W=larg(o.W), H=o.H||260, pl=46, pr=16, pt=14, pb=38;
+    var W=larg(o.W), H=o.H||260, pl=46, pr=16, pt=22, pb=38;
     var xs=pts.map(function(p){ return p.x; }), ys=pts.map(function(p){ return p.y; });
     var x0=Math.min(0,Math.min.apply(null,xs)), x1=Math.max.apply(null,xs)*1.06||1, y0=Math.min(0,Math.min.apply(null,ys)), y1=Math.max.apply(null,ys)*1.1||1;
+    if (o.refY!=null) y1=Math.max(y1,o.refY*1.08);
     if (o.logX){ x0=Math.log10(Math.max(1,Math.min.apply(null,xs))*0.8); x1=Math.log10(Math.max.apply(null,xs)*1.2); }
     var X=function(v){ var t=o.logX?Math.log10(Math.max(1,v)):v; return pl+(W-pl-pr)*(t-x0)/((x1-x0)||1); }, Y=function(v){ return pt+(H-pt-pb)*(1-(v-y0)/((y1-y0)||1)); };
     var s=dSvg(W,H,o.titulo)+eixoY(y0,y1,Y,pl,W,pr,fmtN(o.unY||''));
