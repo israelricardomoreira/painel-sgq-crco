@@ -1,5 +1,5 @@
 /* Painel SGQ · CRCO — js/graficos.js (0.12.0: o app.js foi dividido por página; tudo continua no mesmo escopo global, na ordem do index.html) */
-(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/graficos.js']='1.1.1';
+(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/graficos.js']='1.2.0';
   function mesesGraficos(){
     var s={}; [state.docs,state.cert,state.senhas,state.k9,state.inconf,state.serv].forEach(function(o){ Object.keys(o||{}).forEach(function(m){ if (/^\d{4}-\d{2}$/.test(m)) s[m]=1; }); });
     Object.keys(HIST_SEMENTE).forEach(function(m){ s[m]=1; }); Object.keys(state.kp).forEach(function(m){ if (state.kp[m]&&state.kp[m].hist) s[m]=1; });
@@ -11,6 +11,7 @@
   function mesParcial(m){ if (!m||!/^\d{4}-\d{2}$/.test(m)) return false; if (m>=mesHoje()) return true; var u=ultDadoMes(m); if (!u) return false; var lim=new Date(ultDiaUtilMes(m)+'T12:00:00Z'); lim.setUTCDate(lim.getUTCDate()-5); return u<lim.toISOString().slice(0,10); } // 0.27.0: folga de 5 dias (o último dia útil pode não ter finalização)
   function parcTxt(m){ var u=ultDadoMes(m); return 'mês parcial'+(u?' · dados até '+fmtData(u).slice(0,5):''); }
   function fmtG(v,un){ if (v==null||isNaN(v)) return '—'; return un==='%'?numBR(v,1)+'%':un==='min'?numBR(v,2)+' min':un==='d.u.'?numBR(v,1)+' d.u.':un==='pp'?numBR(v,1)+' p.p.':un==='h'?numBR(v,v>=100?0:1)+' h':numBR(v,v%1?1:0); }
+  var _glId=0;
   // gráfico de linha simples (1 série) com linha de meta opcional; dica ao tocar/passar o mouse em cada mês
   function graficoLinha(ms, vals, o){
     var W=320, H=156, pl=34, pr=14, pt=22, pb=24, n=ms.length, val=vals.filter(function(v){return v!=null&&!isNaN(v);});
@@ -19,19 +20,21 @@
     if (o.banda){ (o.banda.lo||[]).forEach(function(v){ if (v!=null&&!isNaN(v)) lo=Math.min(lo,v); }); (o.banda.hi||[]).forEach(function(v){ if (v!=null&&!isNaN(v)) hi=Math.max(hi,v); }); }
     if (o.zero) lo=Math.min(0,lo); var pad=(hi-lo)*0.15||Math.max(1,Math.abs(hi)*0.05); lo=o.zero?lo:lo-pad; hi=hi+pad; if (o.un==='%'){ lo=Math.max(0,lo); hi=Math.min(100,hi); if (hi<=lo) hi=lo+1; }
     var x=function(i){ return n<2?(pl+W-pr)/2:pl+(W-pl-pr)*i/(n-1); }, y=function(v){ return pt+(H-pt-pb)*(1-(v-lo)/(hi-lo)); };
-    var s='<svg viewBox="0 0 '+W+' '+H+'" class="gm-svg" role="img" aria-label="'+esc(o.titulo)+' por mês">';
+    var gid=++_glId, s='<svg viewBox="0 0 '+W+' '+H+'" class="gm-svg" role="img" aria-label="'+esc(o.titulo)+' por mês">'+
+      '<defs><linearGradient id="glg-'+gid+'" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="var(--serie)" stop-opacity="0.18"/><stop offset="100%" stop-color="var(--serie)" stop-opacity="0"/></linearGradient></defs>';
     [lo,(lo+hi)/2,hi].forEach(function(t){ s+='<line x1="'+pl+'" x2="'+(W-pr)+'" y1="'+y(t)+'" y2="'+y(t)+'" stroke="var(--line)" stroke-width="1"/><text x="'+(pl-5)+'" y="'+(y(t)+3.5)+'" text-anchor="end" font-size="11" style="fill:var(--ink-3)">'+numBR(t,(hi-lo)<6?1:0)+'</text>'; });
     if (o.banda){ var up='', dn=''; (o.banda.hi||[]).forEach(function(v,i){ if (v==null||isNaN(v)) return; up+=(up?' L':'M')+x(i).toFixed(1)+','+y(v).toFixed(1); });
       for (var bj=n-1;bj>=0;bj--){ var v2=(o.banda.lo||[])[bj]; if (v2==null||isNaN(v2)) continue; dn+=' L'+x(bj).toFixed(1)+','+y(v2).toFixed(1); }
       if (up&&dn) s+='<path d="'+up+dn+' Z" style="fill:var(--ink-3);opacity:.13" pointer-events="none"/>'; }
     if (o.meta!=null) s+='<line x1="'+pl+'" x2="'+(W-pr)+'" y1="'+y(o.meta)+'" y2="'+y(o.meta)+'" stroke="var(--ink-3)" stroke-width="1" stroke-dasharray="4 3"/><text x="'+(W-pr)+'" y="'+(y(o.meta)-4)+'" text-anchor="end" font-size="11" style="fill:var(--ink-2)">meta '+fmtG(o.meta,o.un)+'</text>';
-    var d='', ult=-1; vals.forEach(function(v,i){ if (v==null||isNaN(v)) return; d+=(d?' L':'M')+x(i).toFixed(1)+','+y(v).toFixed(1); ult=i; });
+    var d='', first=-1, ult=-1; vals.forEach(function(v,i){ if (v==null||isNaN(v)) return; d+=(d?' L':'M')+x(i).toFixed(1)+','+y(v).toFixed(1); if (first<0) first=i; ult=i; });
+    if (first>=0&&ult>first) s+='<path d="'+d+' L'+x(ult).toFixed(1)+','+y(lo).toFixed(1)+' L'+x(first).toFixed(1)+','+y(lo).toFixed(1)+' Z" fill="url(#glg-'+gid+')" stroke="none" pointer-events="none"/>';
     s+='<path d="'+d+'" fill="none" stroke="var(--serie)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>'; // 0.12.0: um estilo só para todos os gráficos de linha
     var PC=o.vazio||ms.map(mesParcial);
     vals.forEach(function(v,i){ if (v==null||isNaN(v)) return; var fora=o.meta!=null&&(o.menor?v>o.meta:v<o.meta);
       s+=PC[i]?'<circle cx="'+x(i)+'" cy="'+y(v)+'" r="'+(i===ult?4.5:3.5)+'" fill="var(--surface)" stroke="'+(fora?'var(--crit)':'var(--serie)')+'" stroke-width="2"/>':'<circle cx="'+x(i)+'" cy="'+y(v)+'" r="'+(i===ult?4.5:3.5)+'" fill="'+(fora?'var(--crit)':'var(--serie)')+'" stroke="var(--surface)" stroke-width="2"/>'; });
     var passo=o.passo||(n>8?2:1);
-    ms.forEach(function(m,i){ var lbl=o.lbl?o.lbl(m,i):MES_AB[+m.slice(5)-1]; if ((n-1-i)%passo===0) s+='<text x="'+x(i)+'" y="'+(H-7)+'" text-anchor="middle" font-size="11" style="fill:var(--ink-3)">'+lbl+'</text>';
+    ms.forEach(function(m,i){ var lbl=o.lbl?o.lbl(m,i):MES_AB[+m.slice(5)-1]; if ((n-1-i)%passo===0) s+='<text x="'+x(i)+'" y="'+(H-7)+'" text-anchor="middle" font-size="11" style="fill:'+(i===ult?'var(--ink);font-weight:700':'var(--ink-3)')+'">'+lbl+'</text>';
       var v=vals[i], w=n<2?W:(W-pl-pr)/(n-1), tipB=(o.banda&&o.banda.lo[i]!=null&&o.banda.hi[i]!=null?'<br>Faixa normal (p-chart): '+fmtG(o.banda.lo[i],o.un)+' a '+fmtG(o.banda.hi[i],o.un):''); s+=hitRect(x(i)-w/2,0,w,H,'<b>'+(o.tit?o.tit(m,i):compLabel(m))+'</b><br>'+o.titulo+': '+fmtG(v,o.un)+(o.extra&&o.extra[i]?'<br>'+o.extra[i]:'')+tipB+(o.meta!=null&&v!=null?'<br>'+((o.menor?v<=o.meta:v>=o.meta)?'dentro da meta':'fora da meta'):'')+(PC[i]?'<br><i>'+(o.vazio?(o.vzTxt||'poucos casos'):parcTxt(m)+': ainda vai mudar')+'</i>':''),o.go?o.go(i):(o.ir&&v!=null?goMes(m,o.ir):null)); });
     if (ult>=0) s+='<text x="'+Math.min(x(ult),W-pr)+'" y="'+(y(vals[ult])-9)+'" text-anchor="'+(ult===n-1?'end':'middle')+'" font-size="11" font-weight="700" style="fill:var(--ink)">'+fmtG(vals[ult],o.un)+'</text>';
     return s+'</svg>';
@@ -232,7 +235,7 @@
     var umaSo=series.length===1; // 0.12.0: série única usa a cor padrão dos gráficos
     series.forEach(function(se,k){ var corS=umaSo&&!se.fixa?'var(--serie)':se.cor; var d='', first=-1, last=-1; se.v.forEach(function(v,i){ if (v==null||isNaN(v)) return; d+=(d?' L':'M')+x(i).toFixed(1)+','+y(v).toFixed(1); if (first<0) first=i; last=i; });
       if (!d) return;
-      if (o.area&&k===0) s+='<path d="'+d+' L'+x(last).toFixed(1)+','+y(lo).toFixed(1)+' L'+x(first).toFixed(1)+','+y(lo).toFixed(1)+' Z" style="fill:'+corS+';opacity:.10"/>';
+      if ((o.area||umaSo)&&k===0&&last>first){ var gnId=++_glId; s+='<defs><linearGradient id="gln-'+gnId+'" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="'+corS+'" stop-opacity="0.18"/><stop offset="100%" stop-color="'+corS+'" stop-opacity="0"/></linearGradient></defs><path d="'+d+' L'+x(last).toFixed(1)+','+y(lo).toFixed(1)+' L'+x(first).toFixed(1)+','+y(lo).toFixed(1)+' Z" fill="url(#gln-'+gnId+')" stroke="none" pointer-events="none"/>'; }
       s+='<path d="'+d+'" fill="none" style="stroke:'+corS+'" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"'+(se.tracejado?' stroke-dasharray="5 4"':'')+'/>';
       se.v.forEach(function(v,i){ if (v==null||isNaN(v)) return; var al=se.alerta&&se.alerta[i], vz=(se.vazio&&se.vazio[i])||(o.parcial!==false&&PCL[i]); s+=vz?'<circle cx="'+x(i).toFixed(1)+'" cy="'+y(v).toFixed(1)+'" r="4.5" style="fill:var(--surface);stroke:'+corS+'" stroke-width="2"/>':'<circle cx="'+x(i).toFixed(1)+'" cy="'+y(v).toFixed(1)+'" r="'+(al?5:3.5)+'" style="fill:'+(al?'var(--crit)':corS)+'" stroke="var(--surface)" stroke-width="2"/>'; });
       if (series.length<=4 && last>=0 && o.rotulos!==false) s+='<text x="'+Math.min(x(last)+2,W-pr)+'" y="'+(y(se.v[last])-8).toFixed(1)+'" text-anchor="end" font-size="11" font-weight="700" style="fill:var(--ink)">'+fmtG(se.v[last],un)+'</text>'; });

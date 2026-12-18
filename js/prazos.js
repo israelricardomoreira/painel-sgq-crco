@@ -1,5 +1,5 @@
 /* Painel SGQ · CRCO — js/prazos.js (0.12.0: o app.js foi dividido por página; tudo continua no mesmo escopo global, na ordem do index.html) */
-(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/prazos.js']='1.1.1';
+(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/prazos.js']='1.2.0';
   // 0.31.0: texto da comparação com o mês anterior (diferença entre os valores como aparecem na tela, com 1 casa; inteiro = contagem)
   function apoCmpTxt(atual, ant, un, inteiro, rotMes){ if (atual==null||ant==null||isNaN(atual)||isNaN(ant)) return '';
     var r1=function(x){ return Math.round(x*10)/10; }, d=inteiro?Math.round(atual-ant):r1(r1(atual)-r1(ant)), m=esc(rotMes), q=inteiro?String(Math.abs(d)):f1(Math.abs(d));
@@ -22,17 +22,37 @@
     return '<div class="atencao-box'+(temCrit?'':' warn')+'" role="region" aria-label="Atenção agora"><div class="atencao-h"><span>Atenção agora</span><span class="pill '+(temCrit?'crit':'warn')+'">'+itens.length+(itens.length===1?' ponto':' pontos')+'</span></div><div class="atencao-list">'+
       itens.map(function(x){ return '<div class="atencao-it '+x.niv+'"><span class="atencao-txt"><i class="atencao-dot" aria-hidden="true"></i><span>'+esc(x.txt)+'</span></span><button type="button" class="btn sm" data-ir="'+x.ir+'">'+esc(x.lbl)+'</button></div>'; }).join('')+'</div></div>';
   }
+  var _rgId=0, _spId=0, _tbId=0;
+  function ringGaugeSVG(pctVal, centroTxt, subTxt, corCls, sz){
+    var gid=++_rgId, s=sz||112, p=Math.max(0,Math.min(100,isNaN(pctVal)?0:+pctVal));
+    var R=46, C=2*Math.PI*R, dash=(C*p/100).toFixed(1)+' '+C.toFixed(1);
+    var c0='var(--serie)', c1='var(--s-liq)';
+    if (corCls==='good'){ c0='var(--good)'; c1='var(--c2)'; }
+    else if (corCls==='warn'){ c0='var(--warn)'; c1='var(--brand-fill)'; }
+    else if (corCls==='crit'){ c0='var(--warn)'; c1='var(--crit)'; }
+    return '<svg class="ring-gauge" width="'+s+'" height="'+s+'" viewBox="0 0 120 120" role="img" aria-label="'+esc(centroTxt+(subTxt?' '+subTxt:''))+'">'+
+      '<defs><linearGradient id="rg-'+gid+'" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="'+c0+'"/><stop offset="100%" stop-color="'+c1+'"/></linearGradient></defs>'+
+      '<circle cx="60" cy="60" r="'+R+'" fill="none" stroke="var(--surface-2)" stroke-width="10"/>'+
+      '<circle cx="60" cy="60" r="'+R+'" fill="none" stroke="url(#rg-'+gid+')" stroke-width="10" stroke-linecap="round" stroke-dasharray="'+dash+'" transform="rotate(-90 60 60)"/>'+
+      '<text x="60" y="57" text-anchor="middle" font-size="21" font-weight="700" style="fill:var(--ink);font-family:var(--font-num)">'+esc(centroTxt)+'</text>'+
+      (subTxt?'<text x="60" y="75" text-anchor="middle" font-size="11" style="fill:var(--ink-3)">'+esc(subTxt)+'</text>':'')+
+      '</svg>';
+  }
   function prazoBarraHTML(r){
     if (!r||r.medB==null||r.medL==null) return '';
     var cart=Math.max(0,r.medL), cli=Math.max(0,r.mEsp||0), tot=Math.max(cart+cli,r.medB), escala=Math.max(20,tot*1.15);
     var pCart=Math.min(100,cart/escala*100), pCli=Math.min(100-pCart,cli/escala*100), pLim=Math.min(98,20/escala*100);
-    var folga=Math.max(0,20-r.medB);
+    var folga=Math.max(0,20-r.medB), pctUso=Math.min(100,Math.max(0,r.medB/20*100));
+    var corCls=r.medB>20?'crit':r.medB>=16?'warn':'serie';
     var frase=cli>cart
       ?'A maior parte do prazo é espera do cliente ('+f1(cli)+' d.u.) — no cartório leva '+f1(cart)+' d.u. (limite legal: 20 d.u.).'
       :'Tempo típico de '+f1(r.medB)+' d.u. ('+f1(cart)+' d.u. no cartório · '+f1(cli)+' d.u. espera do cliente) — folga de '+f1(folga)+' d.u. até o limite legal.';
-    return '<div class="prazo-dec"><div class="prazo-dec-h"><b>Composição do prazo até o registro</b><span>'+esc(frase)+'</span></div>'+
+    return '<div class="prazo-bento">'+
+      '<div class="prazo-dec"><div class="prazo-dec-h"><b>Composição do prazo até o registro</b><span>'+esc(frase)+'</span></div>'+
       '<div class="prazo-trk" aria-hidden="true">'+(pCart>0?'<div class="prazo-seg prazo-seg-cart'+(pCli<=0?' solo':'')+'" style="width:'+pCart.toFixed(1)+'%"></div>':'')+(pCli>0?'<div class="prazo-seg prazo-seg-cli'+(pCart<=0?' solo':'')+'" style="width:'+pCli.toFixed(1)+'%"></div>':'')+'<div class="prazo-lim" style="left:'+pLim.toFixed(1)+'%"><span>20 d.u.</span></div></div>'+
-      '<div class="prazo-leg"><span><i style="background:var(--serie)"></i>Com o cartório (mediana líquida): <b>'+f1(cart)+' d.u.</b></span><span><i style="background:color-mix(in srgb,var(--warn) 72%,var(--surface))"></i>Espera do cliente (média): <b>'+f1(cli)+' d.u.</b></span><span class="mut">Mediana bruta total: <b>'+f1(r.medB)+' d.u.</b></span></div></div>';
+      '<div class="prazo-leg"><span><i style="background:var(--serie)"></i>Com o cartório (mediana líquida): <b>'+f1(cart)+' d.u.</b></span><span><i style="background:color-mix(in srgb,var(--warn) 72%,var(--surface))"></i>Espera do cliente (média): <b>'+f1(cli)+' d.u.</b></span><span class="mut">Mediana bruta total: <b>'+f1(r.medB)+' d.u.</b></span></div></div>'+
+      '<div class="prazo-gauge-card"><span class="prazo-gauge-t">Uso do limite legal</span>'+ringGaugeSVG(pctUso, f1(r.medB)+' d.u.', 'de 20 d.u.', corCls, 112)+'<div class="prazo-gauge-s">Folga: <b>'+f1(folga)+' d.u.</b> · Limite legal: <b>20 d.u.</b></div></div>'+
+      '</div>';
   }
   function pintarGeral(atos){
     var r=resumo(atos);
@@ -106,11 +126,14 @@
 
   // 0.13.0: cartão de indicador oficial e item da faixa de apoio
   function sparkHTML(vals, meta, parc){ var v=vals.filter(function(x){ return x!=null&&!isNaN(x); }); if (v.length<2) return '';
-    var W=300, H=40, lo=Math.min.apply(null,v.concat(meta!=null?[meta]:[])), hi=Math.max.apply(null,v.concat(meta!=null?[meta]:[])); if (hi===lo){ hi+=1; lo-=1; }
-    var n=vals.length, x=function(i){ return 4+(W-12)*i/(n-1); }, y=function(t){ return 4+(H-10)*(1-(t-lo)/(hi-lo)); }, d='', ult=-1;
-    vals.forEach(function(t,i){ if (t==null||isNaN(t)) return; d+=(d?' L':'M')+x(i).toFixed(1)+','+y(t).toFixed(1); ult=i; });
-    return '<svg class="spark" viewBox="0 0 '+W+' '+H+'" preserveAspectRatio="none" aria-hidden="true">'+(meta!=null?'<line x1="0" x2="'+W+'" y1="'+y(meta).toFixed(1)+'" y2="'+y(meta).toFixed(1)+'" stroke="var(--ink-3)" stroke-dasharray="4 3" stroke-width="1"/>':'')+
-      '<path d="'+d+'" fill="none" stroke="var(--serie)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>'+(ult>=0?'<circle cx="'+x(ult).toFixed(1)+'" cy="'+y(vals[ult]).toFixed(1)+'" r="3.5" '+(parc&&parc[ult]?'fill="var(--surface)" stroke="var(--brand-fill)"':'fill="var(--brand-fill)" stroke="var(--surface)"')+' stroke-width="2"/>':'')+'</svg>'+(parc&&ult>=0&&parc[ult]?'<div class="spark-p">último ponto: mês parcial</div>':''); }
+    var gid=++_spId, W=300, H=42, lo=Math.min.apply(null,v.concat(meta!=null?[meta]:[])), hi=Math.max.apply(null,v.concat(meta!=null?[meta]:[])); if (hi===lo){ hi+=1; lo-=1; }
+    var n=vals.length, x=function(i){ return 4+(W-12)*i/(n-1); }, y=function(t){ return 4+(H-10)*(1-(t-lo)/(hi-lo)); }, d='', first=-1, ult=-1;
+    vals.forEach(function(t,i){ if (t==null||isNaN(t)) return; d+=(d?' L':'M')+x(i).toFixed(1)+','+y(t).toFixed(1); if (first<0) first=i; ult=i; });
+    var area=(first>=0&&ult>first)?'<path d="'+d+' L'+x(ult).toFixed(1)+','+(H-2)+' L'+x(first).toFixed(1)+','+(H-2)+' Z" fill="url(#spg-'+gid+')" stroke="none"/>':'';
+    return '<svg class="spark" viewBox="0 0 '+W+' '+H+'" preserveAspectRatio="none" aria-hidden="true">'+
+      '<defs><linearGradient id="spg-'+gid+'" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="var(--serie)" stop-opacity="0.20"/><stop offset="100%" stop-color="var(--serie)" stop-opacity="0"/></linearGradient></defs>'+
+      (meta!=null?'<line x1="0" x2="'+W+'" y1="'+y(meta).toFixed(1)+'" y2="'+y(meta).toFixed(1)+'" stroke="var(--ink-3)" stroke-dasharray="4 3" stroke-width="1"/>':'')+
+      area+'<path d="'+d+'" fill="none" stroke="var(--serie)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>'+(ult>=0?'<circle cx="'+x(ult).toFixed(1)+'" cy="'+y(vals[ult]).toFixed(1)+'" r="3.5" '+(parc&&parc[ult]?'fill="var(--surface)" stroke="var(--brand-fill)"':'fill="var(--brand-fill)" stroke="var(--surface)"')+' stroke-width="2"/>':'')+'</svg>'+(parc&&ult>=0&&parc[ult]?'<div class="spark-p">último ponto: mês parcial</div>':''); }
   var SELO_OK='<svg width="16" height="16" viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="7.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M5.5 9.2l2.3 2.3 4.7-4.9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   var SELO_PEND='<svg width="16" height="16" viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="7.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="2.5 2"/></svg>';
   var ICO_OK='<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
@@ -120,16 +143,19 @@
     return '<span class="selo pend" title="Ainda não marcado como lançado em Lançar KPIs">Não lançado</span>'; }
   // 0.28.0: selo da situação — sempre sinal + palavra
   function seloSit(sit){ if (!sit) return '<span class="selo pend">Sem dado</span>'; return '<span class="selo '+sit.c+'">'+(sit.c==='good'?ICO_OK:sit.c==='crit'?ICO_X:'')+esc(sit.t)+'</span>'; }
-  // 0.28.0: indicador oficial como uma linha do livro (nome e fonte · resultado · meta · situação · meses · lançamento)
+  // 1.2.0: cartão Bento Hero limpo (cabeçalho, número, base, sparkline degradê e rodapé de meta/lançamento)
   function oficialHTML(id, nome, valor, un, base, meta, sit, metaTxt, serie, metaSerie, mes, filtro, o){ o=o||{};
     var vCls='ofk-v num'+(sit&&sit.c==='crit'?' crit':'')+(valor==='—'?' vazio':'');
-    return '<div class="kpi ofk'+(o.go?' click':'')+(o.f?' tem-f':'')+'" role="listitem"'+kpiGo(o.go)+'>'+
-      '<div class="lv-id"><span class="ofk-id">'+id+'</span><span class="ofk-nm">'+esc(nome)+'</span><span class="ofk-b num">'+base+'</span></div>'+
+    var sitCls=sit&&sit.c==='good'?' is-good':sit&&sit.c==='crit'?' is-crit':'';
+    var metaLbl=String(metaTxt).replace(/^meta /,'').replace(/^sem meta fixada \(baseline\)$/,'baseline');
+    return '<div class="kpi ofk'+(o.go?' click':'')+(o.f?' tem-f':'')+sitCls+'" role="listitem"'+kpiGo(o.go)+'>'+
+      '<div class="ofk-top"><span class="ofk-id">'+id+'</span><div class="ofk-acts"><span class="lv-sit">'+seloSit(sit)+'</span></div></div>'+
+      '<div class="ofk-nm">'+esc(nome)+'</div>'+
       kpiV(o.go,valor+(un?'<small>'+un+'</small>':''),vCls,'div',id+' '+nome)+
-      '<div class="lv-meta">'+String(metaTxt).replace(/^meta /,'').replace(/^sem meta fixada \(baseline\)$/,'baseline')+'</div>'+
-      '<div class="lv-sit">'+seloSit(sit)+'</div>'+
+      '<div class="ofk-b num">'+base+'</div>'+
       '<div class="lv-spark">'+sparkHTML(serie,metaSerie,o.parc)+'</div>'+
-      '<div class="lv-lanc">'+seloHTML(id,mes,filtro)+'</div>'+kpiQ(o.f)+'</div>'; }
+      '<div class="ofk-foot"><span class="lv-meta">'+esc(metaLbl)+'</span><span class="lv-lanc">'+seloHTML(id,mes,filtro)+'</span></div>'+
+      kpiQ(o.f)+'</div>'; }
   function apoioHTML(t,v,un,s,o){ o=o||{}; return '<div class="apo'+(o.go?' click':'')+(o.f?' tem-f':'')+'"'+kpiGo(o.go)+'><div class="dt">'+t+'</div>'+kpiV(o.go,v+(un&&v!=='—'?'<small>'+un+'</small>':''),'dd num','div',t)+'<p>'+s+'</p>'+kpiQ(o.f)+'</div>'; }
   // 0.24.0: o = {go: ação (goLista…) — o cartão abre os registros; f: a conta com os números (texto/HTML) — botão "?"}
   // conta legível: kConta('no prazo ÷ registrados', '412 ÷ 450', '91,6%', 'fonte', 'obs')
@@ -156,11 +182,13 @@
     max=Math.ceil(max/5)*5;
     var W=Math.max(560,meses.length*92), H=244, pl=34, pr=10, pt=48, pb=30, cw=(W-pl-pr)/meses.length, bw=Math.min(26,cw/3.2);
     var y=function(v){ return pt+(H-pt-pb)*(1-v/max); };
-    var s='<svg viewBox="0 0 '+W+' '+H+'" width="'+W+'" height="'+H+'" role="img" aria-label="Mediana bruta e líquida por mês">';
+    var gid=++_tbId, s='<svg viewBox="0 0 '+W+' '+H+'" width="'+W+'" height="'+H+'" role="img" aria-label="Mediana bruta e líquida por mês">'+
+      '<defs><linearGradient id="tbB-'+gid+'" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="var(--s-bruto)"/><stop offset="100%" stop-color="var(--s-bruto)" stop-opacity="0.62"/></linearGradient>'+
+      '<linearGradient id="tbL-'+gid+'" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="var(--s-liq)"/><stop offset="100%" stop-color="var(--s-liq)" stop-opacity="0.58"/></linearGradient></defs>';
     for (var t=0;t<=max;t+=5){ s+='<line x1="'+pl+'" x2="'+(W-pr)+'" y1="'+y(t)+'" y2="'+y(t)+'" stroke="var(--line)" stroke-width="1"/><text x="'+(pl-6)+'" y="'+(y(t)+4)+'" text-anchor="end" font-size="11">'+t+'</text>'; }
     dados.forEach(function(d,i){
       var cx=pl+cw*i+cw/2;
-      [['b','var(--s-bruto)',-1],['l','var(--s-liq)',1]].forEach(function(q){
+      [['b','url(#tbB-'+gid+')',-1],['l','url(#tbL-'+gid+')',1]].forEach(function(q){
         var v=d[q[0]]; if (v==null) return; var x=cx+(q[2]<0?-bw-1:1), yy=y(v), h=Math.max(1,y(0)-yy);
         s+='<path d="M'+x+','+y(0)+' V'+(yy+3)+' q0,-3 3,-3 h'+(bw-6)+' q3,0 3,3 V'+y(0)+' Z" fill="'+q[1]+'"/>';
       });
