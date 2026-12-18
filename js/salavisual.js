@@ -1,5 +1,5 @@
 /* Painel SGQ · CRCO — js/salavisual.js (2.0.0: Sala Visual — Dashboard Executivo + Modo Apresentação) */
-(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/salavisual.js']='2.3.0';
+(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/salavisual.js']='2.3.1';
   var _svId=0;
   function svClamp(v, lo, hi){ return v<lo?lo:v>hi?hi:v; }
   // Catmull-Rom para Bézier cúbica suave sem ultrapassar teto/piso do gráfico
