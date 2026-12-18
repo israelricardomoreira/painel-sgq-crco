@@ -2,7 +2,7 @@
  * Regras: compara só quem faz o mesmo serviço (faixa da função principal); critérios fixos, iguais para todos;
  * aprendizagem, mudança de função e afastamento são contexto e não pontuam; atestado e falta nunca entram.
  * O painel monta o caso; quem decide é a gestão, com motivo registrado (LGPD art. 20). Só administrador vê. */
-(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/areapessoas.js']='1.1.0';
+(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/areapessoas.js']='1.1.1';
   var PA_ABAS={pfi:'renderFicha', pcm:'renderComparar', pmt:'renderMatriz', pcs:'renderCaso', pcf:'renderConferencia', fot:'renderFotos'};
   function paRender(k){ var f=PA_ABAS[k]; if (f&&typeof window[f]==='function') window[f](); }
   function paSemDados(el, txt){ el.innerHTML='<div class="empty"><b>Sem dados para esta tela</b>'+(txt||'Importe o relatório Desempenho Usuário do VHL (um arquivo por pessoa e mês) em Importar dados.')+'</div>'; }
@@ -86,6 +86,34 @@
       L.map(function(l){ if (l.sem) return '<tr class="mut"><td class="tleft">'+esc(nomeMes(l.m))+'</td><td colspan="6" class="tleft">sem produção carregada</td></tr>';
         return '<tr><td class="tleft">'+esc(nomeMes(l.m))+'</td><td class="num">'+(l.nota!=null?'<b>'+vgPct(l.nota)+'</b>':'—')+'</td><td class="num">'+(l.horas!=null?trFmtH(l.horas):'—')+'</td><td class="num">'+l.docs+'</td><td class="num">'+l.inc+'</td><td class="num">'+(l.taxa!=null?pct(l.taxa*100):'<span class="mut" title="Menos de '+MIN_PROD+' documentos no mês">base pequena</span>')+'</td><td class="num">'+(l.da!=null?l.da:'—')+'</td></tr>'; }).join('')+
       '</tbody></table></div><p class="hint" style="margin:0 0 12px">Cada linha usa a mesma conta da Ficha, só com os dados daquele mês. Nota sem valor: poucos dias ativos ou sem tempo-padrão no mês. Taxa só aparece com '+MIN_PROD+' documentos ou mais no mês.</p>'; }
+  function paTaxaEspMix(k, MS){
+    if (!k||!MS||!MS.length||typeof nxEventos!=='function'||typeof incTodos!=='function'||typeof chavePessoa!=='function') return null;
+    var eqNat={}, pNat={}, natPorCod={};
+    MS.forEach(function(m){
+      var d=state.docs&&state.docs[m]; if (!d||!d.atos) return;
+      d.atos.forEach(function(a){
+        var nat=a.nat||'(sem natureza)', vist={}; natPorCod[a.c]=nat;
+        nxEventos(a).forEach(function(e){
+          if (!e.rp) return;
+          var pk=chavePessoa(e.rp); if (vist[pk]) return; vist[pk]=1;
+          eqNat[nat]=(eqNat[nat]||0)+1;
+          if (pk===k) pNat[nat]=(pNat[nat]||0)+1;
+        });
+      });
+    });
+    var totP=0; Object.keys(pNat).forEach(function(n){ totP+=pNat[n]; });
+    var minP=typeof MIN_PROD!=='undefined'?MIN_PROD:30;
+    if (totP<minP) return null;
+    var eqErr={};
+    incTodos().forEach(function(r){
+      if (r.t!=='RI'||(typeof grupoDe==='function'&&grupoDe(r)!=='I')) return;
+      var m=String(r.d||'').slice(0,7); if (MS.indexOf(m)<0) return;
+      var nat=String(r.n||'').trim()||natPorCod[r.c]||'(sem natureza)';
+      eqErr[nat]=(eqErr[nat]||0)+1;
+    });
+    var esp=0; Object.keys(pNat).forEach(function(n){ if (eqNat[n]) esp+=pNat[n]*((eqErr[n]||0)/eqNat[n]); });
+    return {taxaEsp:esp/totP*100, totP:totP};
+  }
   function renderFicha(){
     var el=$('tabPfi'); if (!el) return; var A=paBase(); if (!A){ paSemDados(el); return; }
     var L=paListaPessoas(A); if (!L.length){ paSemDados(el); return; }
@@ -93,11 +121,11 @@
     var R=paPorK(A.R), p=R[k], mp=paMatPorCk(A.M,k), nome=(p||mp||{}).nome||k, sit=pesSitDe(nome);
     var h='<div class="search pa-top">'+paSel('pfSelIn',L,k,'Pessoa')+'<span class="spacer"></span>'+(podeEscrever?oclBtn(nome):'')+'<button type="button" class="btn sm" data-pacmpcom="'+esc(k)+'">Comparar com…</button><button type="button" class="btn sm" data-paver="rel" data-nome="'+esc(nome)+'">Relatório individual</button>'+(p?'<button type="button" class="btn sm" data-pafolha="'+esc(k)+'" title="Abre a folha de feedback de 1 página (A4) para imprimir">Folha de feedback (A4)</button>':'')+'</div>';
     h+='<div class="sec-h"><h2>'+esc(nome)+(sit&&sit.sit!=='ativa'?' <span class="pill mute">'+esc(sit.sit)+(sit.ate?' em '+fmtData(sit.ate):'')+'</span>':'')+'</h2><span class="note">Período: '+esc(paPer(A.MS))+' (segue o Período do topo). Funções e cobertura: últimos 12 meses fechados.</span></div>';
-    var g=p&&p.grupo, fx=g&&g.fx&&g.fx.base, td=paTend(A.V,k,A.fech);
+    var g=p&&p.grupo, fx=g&&g.fx&&g.fx.base, td=paTend(A.V,k,A.fech), mixP=paTaxaEspMix(k,A.MS);
     h+='<div class="kpis" style="margin-bottom:12px">'+
       kpi('Função principal',esc((p&&p.fn)||(mp&&mp.tit)||'—'),p&&p.grupo?p.grupo.length+' pessoa(s) na mesma função':'')+
       kpi('Nota',p&&p.R?vgPct(p.R.nota):'—',p?esc(vgCatTxt(p))+(fx?' · faixa '+vgPct(fx.p25)+' a '+vgPct(fx.p75):''):'sem tempo de trabalho no período',p&&p.cat==='abaixo'?'canc':'',{go:p?{t:'vg',k:p.k}:null, f:p&&p.R?kConta('(horas-padrão entregues − retrabalho) ÷ horas disponíveis','(horas produzidas '+trFmtH(p.R.ent+p.R.cert+p.R.bal)+' − retrabalho '+trFmtH(p.R.ret)+') ÷ disponíveis '+trFmtH(p.R.disp),vgPct(p.R.nota),'Desempenho Usuário + Produção por Etapa + Tri7 + senhas + PAINEL-04'):''})+
-      kpi('Inconformidade',p&&p.taxa!=null?pct(p.taxa*100):'—',p?p.inc+' internas em '+p.docs+' documentos'+(g&&g.taxa!=null?' · função '+pct(g.taxa*100):''):'',p&&g&&p.taxa!=null&&g.taxa!=null&&p.taxa>g.taxa*1.5&&p.inc>=3?'canc':'',{go:goLista('Inconformidades internas · '+nome,'inc',incTodos().filter(function(r){ return grupoDe(r)==='I'&&chavePessoa(r.r)===k&&A.MS.indexOf(String(r.d).slice(0,7))>=0; })), f:kConta(TAXA_DEF,p?p.inc+' ÷ '+p.docs:null,p&&p.taxa!=null?pct(p.taxa*100):null,'PAINEL-04 × Produção por Etapa')})+
+      kpi('Inconformidade',p&&p.taxa!=null?pct(p.taxa*100):'—',p?p.inc+' internas em '+p.docs+' documentos'+(g&&g.taxa!=null?' · função '+pct(g.taxa*100):'')+(mixP?' · esperado pelo mix '+pct(mixP.taxaEsp):''):'',p&&g&&p.taxa!=null&&g.taxa!=null&&p.taxa>g.taxa*1.5&&p.inc>=3?'canc':'',{go:goLista('Inconformidades internas · '+nome,'inc',incTodos().filter(function(r){ return grupoDe(r)==='I'&&chavePessoa(r.r)===k&&A.MS.indexOf(String(r.d).slice(0,7))>=0; })), f:kConta(TAXA_DEF,p?p.inc+' ÷ '+p.docs:null,p&&p.taxa!=null?pct(p.taxa*100):null,'PAINEL-04 × Produção por Etapa','Esperado pelo mix pondera a taxa média da equipe nas naturezas que a pessoa efetivamente trabalhou.')})+
       kpi('Tendência',td.txt,'últimos 3 meses fechados × 3 anteriores',td.ord===0?'canc':'')+
       kpi('Funções',mp?String(mp.nf):'—',mp&&mp.so.length?'só ela cobre: '+esc(mp.so.join(', ')):'titular ou executa em 12 meses',mp&&mp.so.length?'canc':'')+
       kpi('Dias ativos',p?String(p.da):'—',p?'de '+p.du+' dias úteis':'', '', {f:kConta(DIA_ATIVO_DEF,null,null,'VHL + Tri7 + senhas','Afastamento não pontua: só muda as horas disponíveis.')})+'</div>';
