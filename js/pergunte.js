@@ -1,5 +1,5 @@
 /* Painel SGQ · CRCO — js/pergunte.js (2.1.0: Pergunte ao painel — IA híbrida com anonimização LGPD + gerador de feedback) */
-(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/pergunte.js']='2.2.0';
+(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/pergunte.js']='2.3.0';
 
   function pergNorm(s){
     return (typeof semAc==='function'?semAc(s):String(s||'').toLowerCase().trim());
@@ -288,7 +288,8 @@
       titulo:'Títulos finalizados · '+nomeMes(m),
       badge:nomeMes(m),
       texto:'Em '+nomeMes(m)+' foram finalizados '+tot.toLocaleString('pt-BR')+' títulos no RI'+diffTxt+': '+r.n+' registrados ('+pctK(r.kpi)+' no prazo) e '+canc+' cancelados.',
-      html:cards+'<div class="perg-chart">'+svg+'</div>'
+      html:cards+'<div class="perg-chart">'+svg+'</div>',
+      contextoAnalise:{tipo:'volume_mes', titulo:'Títulos finalizados', periodo:nomeMes(m), total_mes:tot, registrados:r.n, cancelados:canc, mediana_du:r.medB!=null?Math.round(r.medB*10)/10:null, itens:ms12.map(function(mm,i){ return {grupo:nomeMes(mm), valor:vals[i]}; })}
     };
   }
 
@@ -319,12 +320,54 @@
       incP[pk]=(incP[pk]||0)+1;
     });
 
-    // Agrupa por pessoa na funcao filtrada
-    var porP={};
+    // Agrupa por pessoa na funcao filtrada e mapeia naturezas/tempo para ajuste justo de complexidade (mix)
+    var porP={}, natDocs={}, natIncDocs={}, natPz={}, natDocSet={};
     Xf.forEach(function(x){
-      var p=porP[x.k]=porP[x.k]||{k:x.k, nome:x.nome, docs:{}, execs:0};
-      p.execs++; p.docs[x.c]=1;
+      var p=porP[x.k]=porP[x.k]||{k:x.k, nome:x.nome, docs:{}, docNat:{}, pz:[], execs:0};
+      var nat=String(x.nat||'(sem natureza)');
+      p.execs++; p.docs[x.c]=1; p.docNat[x.c]=nat;
+      if (x.pz!=null&&!isNaN(x.pz)){ p.pz.push(x.pz); (natPz[nat]=natPz[nat]||[]).push(x.pz); }
+      if (!natDocSet[nat+'|'+x.c]){
+        natDocSet[nat+'|'+x.c]=1;
+        natDocs[nat]=(natDocs[nat]||0)+1;
+        if (incDocP[x.k+'|'+x.c]) natIncDocs[nat]=(natIncDocs[nat]||0)+1;
+      }
     });
+
+    // Taxa de erro e tempo mediano por natureza no recorte (define complexidade relativa)
+    var natsAll=Object.keys(natDocs), natTaxa={}, natPzMed={};
+    natsAll.forEach(function(nat){
+      natTaxa[nat]=natDocs[nat]?(natIncDocs[nat]||0)/natDocs[nat]:0;
+      natPzMed[nat]=(natPz[nat]&&natPz[nat].length)?mediana(natPz[nat]):null;
+    });
+    var txVals=natsAll.map(function(n){ return natTaxa[n]; }), txMin=txVals.length?Math.min.apply(null,txVals):0, txMax=txVals.length?Math.max.apply(null,txVals):0;
+    var txCorte=txVals.length>=2&&txMax>txMin?mediana(txVals):null;
+    var pzVals=natsAll.map(function(n){ return natPzMed[n]; }).filter(function(v){ return v!=null; });
+    var pzMin=pzVals.length?Math.min.apply(null,pzVals):0, pzMax=pzVals.length?Math.max.apply(null,pzVals):0;
+    var pzCorte=pzVals.length>=2&&pzMax>pzMin?mediana(pzVals):null;
+    var natComplex={};
+    natsAll.forEach(function(nat){
+      natComplex[nat]=!!((txCorte!=null&&natTaxa[nat]>txCorte)||(pzCorte!=null&&natPzMed[nat]!=null&&natPzMed[nat]>pzCorte));
+    });
+
+    function enrichPessoa(obj, pObj){
+      var docsArr=pObj?Object.keys(pObj.docs):[];
+      var nd=docsArr.length;
+      if (!nd){ obj.taxaEspMix=null; obj.desvioMix=null; obj.pctComplex=null; obj.pzMed=null; obj.topNats=[]; return obj; }
+      var espSum=0, compCnt=0, byNat={};
+      docsArr.forEach(function(c){
+        var nt=pObj.docNat[c]||'(sem natureza)';
+        espSum+=(natTaxa[nt]||0);
+        if (natComplex[nt]) compCnt++;
+        byNat[nt]=(byNat[nt]||0)+1;
+      });
+      obj.taxaEspMix=(espSum/nd)*100;
+      obj.desvioMix=obj.taxa!=null?(obj.taxa-obj.taxaEspMix):null;
+      obj.pctComplex=(txCorte!=null||pzCorte!=null)?(compCnt/nd*100):null;
+      obj.pzMed=(pObj.pz&&pObj.pz.length)?mediana(pObj.pz):null;
+      obj.topNats=Object.keys(byNat).sort(function(a,b){ return byNat[b]-byNat[a]; }).slice(0,2).map(function(n){ return n+' ('+byNat[n]+')'; });
+      return obj;
+    }
 
     var alvos=[], nomesResolvidos=[];
     (spec.pessoas||[]).forEach(function(tok){
@@ -346,14 +389,14 @@
       var pkUse=p?p.k:k;
       var nIncDoc=docsArr.filter(function(c){ return !!incDocP[pkUse+'|'+c]; }).length;
       var taxa=nd>0?(nIncDoc/nd*100):null;
-      linhas.push({nome:p?p.nome:nm, k:pkUse, docs:nd, execs:execs, inc:nIncDoc, taxa:taxa, destaque:true});
+      linhas.push(enrichPessoa({nome:p?p.nome:nm, k:pkUse, docs:nd, execs:execs, inc:nIncDoc, taxa:taxa, destaque:true}, p));
       alvos.push(pkUse);
     });
 
     // Se citou apenas 1 pessoa, adiciona ate 4 colegas da mesma funcao para dar contexto comparativo
     var todosGrupo=Object.keys(porP).map(function(k){
       var p=porP[k], ds=Object.keys(p.docs), ni=ds.filter(function(c){ return !!incDocP[k+'|'+c]; }).length;
-      return {nome:p.nome, k:k, docs:ds.length, execs:p.execs, inc:ni, taxa:ds.length?ni/ds.length*100:null, destaque:alvos.indexOf(k)>=0};
+      return enrichPessoa({nome:p.nome, k:k, docs:ds.length, execs:p.execs, inc:ni, taxa:ds.length?ni/ds.length*100:null, destaque:alvos.indexOf(k)>=0}, p);
     }).sort(function(a,b){ return b.docs-a.docs; });
 
     if (linhas.length===1){
@@ -376,12 +419,17 @@
       var wD=l.docs?Math.max(4,l.docs/mxDocs*100):0;
       var wT=l.taxa!=null?Math.max(l.taxa>0?4:0,l.taxa/mxTaxa*100):0;
       var pouco=l.docs>0&&l.docs<(typeof MIN_PROD!=='undefined'?MIN_PROD:30);
+      var mixLine='';
+      if (l.taxaEspMix!=null){
+        var dvTxt=l.desvioMix!=null?((l.desvioMix>0?'+':'−')+numBR(Math.abs(l.desvioMix),1)+' p.p.'):'';
+        mixLine='<div class="perg-mix-s">Esperado pelo mix: <b>'+numBR(l.taxaEspMix,1)+'%</b>'+(dvTxt?' (desvio '+dvTxt+')':'')+(l.pctComplex!=null?' · '+Math.round(l.pctComplex)+'% atos mais complexos':'')+(l.pzMed!=null?' · mediana etapa '+f1(l.pzMed)+' d.u.':'')+'</div>';
+      }
       return '<div class="perg-cmp-row'+(l.destaque?' is-hi':'')+'">'+
         '<div class="perg-cmp-nm"><b>'+esc(l.nome)+'</b>'+(pouco?' <span class="pill warn">amostra pequena (&lt;30)</span>':'')+'</div>'+
         '<div class="perg-cmp-bars">'+
           '<div class="perg-bar-item"><span>Produção</span><div class="hb-t"><i style="width:'+wD.toFixed(1)+'%;background:var(--serie)"></i></div><b class="num">'+l.docs.toLocaleString('pt-BR')+' docs <small class="mut">('+l.execs+' exec.)</small></b></div>'+
-          '<div class="perg-bar-item"><span>Taxa de erro</span><div class="hb-t"><i style="width:'+wT.toFixed(1)+'%;background:'+(l.taxa!=null&&taxaGrupo!=null&&l.taxa>taxaGrupo*1.3?'var(--crit)':'var(--brand-fill)')+'"></i></div><b class="num">'+(l.taxa!=null?pct(l.taxa):'—')+' <small class="mut">('+l.inc+' inc.)</small></b></div>'+
-        '</div>'+
+          '<div class="perg-bar-item"><span>Taxa de erro</span><div class="hb-t"><i style="width:'+wT.toFixed(1)+'%;background:'+(l.desvioMix!=null?(l.desvioMix>2?'var(--crit)':'var(--brand-fill)'):(l.taxa!=null&&taxaGrupo!=null&&l.taxa>taxaGrupo*1.3?'var(--crit)':'var(--brand-fill)'))+'"></i></div><b class="num">'+(l.taxa!=null?pct(l.taxa):'—')+' <small class="mut">('+l.inc+' inc.)</small></b></div>'+
+        '</div>'+mixLine+
       '</div>';
     }).join('');
 
@@ -406,11 +454,37 @@
     }).join(' · ');
     if (medGrupoDocs!=null && taxaGrupo!=null) resumoTxt+=' · Referência'+(fn?' em '+fn:'')+': mediana '+Math.round(medGrupoDocs)+' docs e taxa '+pct(taxaGrupo)+'.';
 
+    var mapaAnon={}, itensAnon=linhas.map(function(l, idx){
+      var cod='PESSOA_'+(idx+1);
+      mapaAnon[cod]=l.nome;
+      return {
+        pessoa:cod,
+        docs:l.docs,
+        execucoes:l.execs,
+        inconformidades:l.inc,
+        taxa_bruta_pct:l.taxa!=null?Math.round(l.taxa*10)/10:null,
+        taxa_esperada_pelo_mix_pct:l.taxaEspMix!=null?Math.round(l.taxaEspMix*10)/10:null,
+        desvio_ajustado_pp:l.desvioMix!=null?Math.round(l.desvioMix*10)/10:null,
+        pct_atos_complexos:l.pctComplex!=null?Math.round(l.pctComplex):null,
+        mediana_etapa_du:l.pzMed!=null?Math.round(l.pzMed*10)/10:null,
+        amostra_pequena:l.docs>0&&l.docs<(typeof MIN_PROD!=='undefined'?MIN_PROD:30),
+        principais_naturezas:l.topNats||[]
+      };
+    });
+
     return {
       titulo:(fn?fn+' · ':'')+'Produção × taxa de erro ('+(m?nomeMes(m):'período selecionado')+')',
       badge:fn||'Equipe',
       texto:resumoTxt,
-      html:'<div class="perg-chart">'+svgCmp+'</div><div class="perg-cmp">'+rowsHTML+'</div>'+avisoZero
+      html:'<div class="perg-chart">'+svgCmp+'</div><div class="perg-cmp">'+rowsHTML+'</div>'+avisoZero,
+      contextoAnalise:{
+        tipo:'comparar_pessoas',
+        funcao:fn||'todas',
+        periodo:m?nomeMes(m):'período selecionado',
+        referencia_grupo:{mediana_docs:medGrupoDocs!=null?Math.round(medGrupoDocs):null, taxa_erro_pct:taxaGrupo!=null?Math.round(taxaGrupo*10)/10:null, total_pessoas:todosGrupo.length},
+        itens:itensAnon
+      },
+      _mapaNomes:mapaAnon
     };
   }
 
@@ -550,7 +624,15 @@
       titulo:spec.titulo||F.nome,
       badge:(m&&m!=='todos'?nomeMes(m):'Período')+' · '+L.length+' reg.',
       texto:textoOut,
-      html:kpisHtml+chartHtml
+      html:kpisHtml+chartHtml,
+      contextoAnalise:{
+        tipo:'dinamico',
+        titulo:spec.titulo||F.nome,
+        periodo:m&&m!=='todos'?nomeMes(m):'período selecionado',
+        base_total:L.length,
+        unidade:un,
+        itens:vis.slice(0,10).map(function(g){ return {grupo:g.nome, valor:Math.round(g.v*100)/100, n:g.n, amostra_pequena:g.n<10}; })
+      }
     };
   }
 
@@ -566,7 +648,8 @@
       titulo:'Principais causas de inconformidade · '+(m?nomeMes(m):'período'),
       badge:recs.length+' ocorrências',
       texto:'Principal causa: '+top[0].nome+' ('+top[0].v+' de '+recs.length+', '+pct(top[0].v/recs.length*100)+').',
-      html:typeof gBarrasH==='function'?gBarrasH(top,{un:''}):''
+      html:typeof gBarrasH==='function'?gBarrasH(top,{un:''}):'',
+      contextoAnalise:{tipo:'ranking_erros', titulo:'Principais causas de inconformidade', periodo:m?nomeMes(m):'período', base_total:recs.length, itens:top.map(function(x){ return {grupo:x.nome, valor:x.v, pct:Math.round(x.v/recs.length*1000)/10}; })}
     };
   }
 
@@ -580,7 +663,8 @@
       titulo:'Naturezas com maior mediana de prazo · '+(m?nomeMes(m):'período'),
       badge:'Top '+itens.length,
       texto:itens.length?('Maior mediana: '+itens[0].nome+' ('+f1(itens[0].v)+' d.u.).'):'Poucos atos por natureza para ranquear.',
-      html:typeof gBarrasH==='function'?gBarrasH(itens,{un:'d.u.'}):''
+      html:typeof gBarrasH==='function'?gBarrasH(itens,{un:'d.u.'}):'',
+      contextoAnalise:{tipo:'ranking_naturezas', titulo:'Prazos por natureza', periodo:m?nomeMes(m):'período', unidade:'d.u.', itens:L.map(function(x){ return {grupo:x.nat, valor:Math.round(x.medB*10)/10, n:x.n}; })}
     };
   }
 
@@ -598,7 +682,8 @@
       titulo:'Balcão × Central (ONR) · '+(m?nomeMes(m):'período'),
       badge:atos.length+' atos',
       texto:'Balcão: '+bal.length+' atos ('+pct(bal.length/atos.length*100)+', mediana '+f1(rb.medB)+' d.u.). Central ONR: '+cen.length+' atos ('+pct(cen.length/atos.length*100)+', mediana '+f1(rc.medB)+' d.u.).',
-      html:rosca
+      html:rosca,
+      contextoAnalise:{tipo:'balcao_central', titulo:'Balcão x Central (ONR)', periodo:m?nomeMes(m):'período', itens:[{grupo:'Balcão', n:bal.length, mediana_du:rb.medB!=null?Math.round(rb.medB*10)/10:null},{grupo:'Central (ONR)', n:cen.length, mediana_du:rc.medB!=null?Math.round(rc.medB*10)/10:null}]}
     };
   }
 
@@ -613,7 +698,8 @@
       titulo:'Espera média por fila · '+(m?nomeMes(m):'período'),
       badge:R.na+' senhas',
       texto:'Espera média geral: '+numBR(R.med/60,2)+' min ('+R.na+' senhas chamadas · P90 '+fmtMS(R.p90)+').',
-      html:typeof gBarrasH==='function'?gBarrasH(itens,{un:'min'}):''
+      html:typeof gBarrasH==='function'?gBarrasH(itens,{un:'min'}):'',
+      contextoAnalise:{tipo:'senhas_ritmo', titulo:'Espera média por fila', periodo:m?nomeMes(m):'período', unidade:'min', media_geral_min:Math.round(R.med/60*100)/100, itens:itens.map(function(x){ return {grupo:x.nome, valor:Math.round(x.v*100)/100}; })}
     };
   }
 
@@ -630,7 +716,8 @@
         titulo:'Taxa de cancelamento mês a mês',
         badge:'KPI-02 Comp.',
         texto:ult.length?'Último mês: '+pct(ult[ult.length-1])+'.':'Sem série disponível.',
-        html:typeof graficoLinha==='function'?graficoLinha(ms,vals,{titulo:'Cancelamento',un:'%',menor:true,zero:true}):''
+        html:typeof graficoLinha==='function'?graficoLinha(ms,vals,{titulo:'Cancelamento',un:'%',menor:true,zero:true}):'',
+        contextoAnalise:{tipo:'evolucao_kpi', titulo:'Taxa de cancelamento mês a mês', unidade:'%', itens:ms.map(function(mm,i){ return vals[i]!=null?{grupo:nomeMes(mm), valor:Math.round(vals[i]*10)/10}:null; }).filter(Boolean)}
       };
     }
     if (typeof svSerieHero==='function'&&typeof svHeroHTML==='function'){
@@ -639,7 +726,8 @@
         titulo:sr.titulo,
         badge:'12 meses',
         texto:u.length?'Último valor fechado/atual: '+fmtG(u[u.length-1],sr.un)+'.':'Sem dados.',
-        html:typeof graficoLinha==='function'?graficoLinha(sr.keys,sr.vals,{titulo:sr.titulo,un:sr.un,meta:sr.meta,menor:sr.menor,zero:sr.zero}):''
+        html:typeof graficoLinha==='function'?graficoLinha(sr.keys,sr.vals,{titulo:sr.titulo,un:sr.un,meta:sr.meta,menor:sr.menor,zero:sr.zero}):'',
+        contextoAnalise:{tipo:'evolucao_kpi', titulo:sr.titulo, unidade:sr.un, meta:sr.meta, itens:sr.keys.map(function(mm,i){ return sr.vals[i]!=null?{grupo:nomeMes(mm), valor:Math.round(sr.vals[i]*100)/100}:null; }).filter(Boolean)}
       };
     }
     return {titulo:'Evolução', badge:'Série', texto:'Selecione uma métrica na Sala Visual.', html:''};
@@ -864,14 +952,96 @@
     });
   }
 
+  function pergAnaliseLocal(ctx, mapaNomes){
+    var leit='', aten='', prox='';
+    if (!ctx) return {leitura_justa:'Sem dados suficientes para análise.', pontos_atencao:'', proximo_passo:''};
+    if (ctx.tipo==='comparar_pessoas' && ctx.itens && ctx.itens.length){
+      var val=ctx.itens.filter(function(x){ return x.docs>0; });
+      var porMix=val.slice().sort(function(a,b){ return (a.desvio_ajustado_pp!=null?a.desvio_ajustado_pp:99)-(b.desvio_ajustado_pp!=null?b.desvio_ajustado_pp:99); });
+      var maisComp=val.slice().sort(function(a,b){ return (b.pct_atos_complexos||0)-(a.pct_atos_complexos||0); })[0];
+      if (porMix.length){
+        var best=porMix[0];
+        leit=best.pessoa+' apresentou o melhor equilíbrio ajustado pela complexidade'+(best.desvio_ajustado_pp!=null?' (desvio '+(best.desvio_ajustado_pp>0?'+':'−')+numBR(Math.abs(best.desvio_ajustado_pp),1)+' p.p. frente ao esperado pelo mix de naturezas)':'')+'.';
+        if (maisComp && maisComp.pct_atos_complexos!=null && maisComp.pct_atos_complexos>0){
+          leit+=' '+maisComp.pessoa+' concentrou a maior parcela de atos mais complexos ('+maisComp.pct_atos_complexos+'%).';
+        }
+      } else {
+        leit='Não há volume suficiente no recorte para comparação ajustada.';
+      }
+      var desvios=val.filter(function(x){ return !x.amostra_pequena && x.desvio_ajustado_pp!=null && x.desvio_ajustado_pp>2; });
+      var peq=val.filter(function(x){ return x.amostra_pequena; });
+      var pts=[];
+      if (desvios.length) pts.push('Acima do esperado mesmo após ajustar pelo mix: '+desvios.map(function(x){ return x.pessoa+' (+'+numBR(x.desvio_ajustado_pp,1)+' p.p. em '+x.docs+' docs)'; }).join('; ')+'.');
+      if (peq.length) pts.push('Amostra pequena (<30 atos — não tirar conclusão definitiva): '+peq.map(function(x){ return x.pessoa+' ('+x.docs+' docs)'; }).join(', ')+'.');
+      aten=pts.length?pts.join(' '):'Nenhum colaborador com desvio relevante acima do esperado pelo mix de naturezas neste recorte.';
+      prox=desvios.length?'Revisar junto às pessoas com desvio positivo quais naturezas/etapas concentraram os erros antes de fechar o feedback.':'Manter o acompanhamento mensal pelo mix de naturezas e ampliar a amostra para quem está abaixo de 30 atos.';
+    } else if (ctx.itens && ctx.itens.length){
+      var ord=ctx.itens.slice().sort(function(a,b){ return (b.valor!=null?b.valor:b.n||0)-(a.valor!=null?a.valor:a.n||0); });
+      var top=ord[0], bot=ord[ord.length-1];
+      leit='Destaque no recorte "'+(ctx.titulo||'Análise')+'": '+top.grupo+' lidera com '+(top.valor!=null?top.valor+(ctx.unidade?' '+ctx.unidade:''):top.n)+' ('+(top.n!=null?top.n+' casos':'')+').';
+      if (bot&&bot!==top) leit+=' Menor patamar em '+bot.grupo+'.';
+      aten=ctx.itens.some(function(x){ return x.amostra_pequena; })?'Há grupos com menos de 10 casos — avalie junto com outros meses antes de mudar o fluxo.':'Compare se a variação observada se repete em pelo menos 2 meses seguidos antes de abrir ação corretiva.';
+      prox='Clique nos períodos anteriores ou filtre a base específica para confirmar se o padrão é pontual ou recorrente.';
+    }
+    return {
+      leitura_justa:pergRestaurar(leit,mapaNomes),
+      pontos_atencao:pergRestaurar(aten,mapaNomes),
+      proximo_passo:pergRestaurar(prox,mapaNomes)
+    };
+  }
+
+  function pergAnaliseHTML(an, badge, diag){
+    if (!an) return '';
+    return '<div class="perg-an-box">'+
+      '<div class="perg-an-h"><b>Análise Executiva Justa</b> <span class="pill mute"'+(diag?' title="'+esc(diag)+'"':'')+'>'+esc(badge||'Motor local')+'</span></div>'+
+      '<div class="perg-an-grid">'+
+        '<div class="perg-an-sec"><h4>Leitura justa (complexidade / mix)</h4><p>'+esc(an.leitura_justa||'')+'</p></div>'+
+        '<div class="perg-an-sec"><h4>Pontos de atenção reais</h4><p>'+esc(an.pontos_atencao||'')+'</p></div>'+
+        '<div class="perg-an-sec"><h4>Próximo passo sugerido</h4><p>'+esc(an.proximo_passo||'')+'</p></div>'+
+      '</div>'+
+    '</div>';
+  }
+
+  function pergGerarAnalise(){
+    var st=state.perg; if (!st||!st.res||!st.res.contextoAnalise) return;
+    var res=st.res;
+    res.analisando=true;
+    if (typeof renderSalaVisual==='function') renderSalaVisual();
+    function concluir(an, badge, diag){
+      res.analisando=false;
+      res.analise=an;
+      res.analiseBadge=badge;
+      res.analiseDiag=diag||null;
+      if (typeof renderSalaVisual==='function') renderSalaVisual();
+    }
+    var temNuvem=typeof window!=='undefined'&&window.nuvem&&typeof window.nuvem.chamarFuncao==='function';
+    if (!temNuvem){
+      return concluir(pergAnaliseLocal(res.contextoAnalise, res._mapaNomes), 'Motor local');
+    }
+    window.nuvem.chamarFuncao('pergunte-painel', {modo:'analise', contexto:res.contextoAnalise}).then(function(r){
+      if (r&&r.ok&&r.data&&r.data.leitura_justa){
+        var d=r.data, mp=res._mapaNomes;
+        concluir({
+          leitura_justa:pergRestaurar(d.leitura_justa, mp),
+          pontos_atencao:pergRestaurar(d.pontos_atencao||'', mp),
+          proximo_passo:pergRestaurar(d.proximo_passo||'', mp)
+        }, 'IA · Gemini (LGPD)');
+      } else {
+        concluir(pergAnaliseLocal(res.contextoAnalise, res._mapaNomes), 'Motor local', r&&r.error?('Fallback: '+r.error):'Fallback: sem retorno');
+      }
+    }).catch(function(err){
+      concluir(pergAnaliseLocal(res.contextoAnalise, res._mapaNomes), 'Motor local', 'Fallback: '+(err&&err.message?err.message:'sem conexão'));
+    });
+  }
+
   function pergBarraHTML(){
     var st=state.perg||{}, res=st.res;
     var ms=pergListaMeses(), mUlt=ms.length?nomeMes(ms[ms.length-1]):'nov/26';
     var chips=[
       'Quantos títulos finalizados em '+mUlt+'?',
-      'Principais causas de inconformidade',
-      'Balcão × Central no período',
-      'Prazos por natureza'
+      'Qual dia da semana entram mais protocolos no RI?',
+      'Compara contratos no balcão com o ONR',
+      'Certidões no prazo no balcão vs central'
     ].map(function(c){
       return '<button type="button" class="perg-chip" data-perg-ex="'+esc(c)+'">'+esc(c)+'</button>';
     }).join('');
@@ -880,10 +1050,15 @@
     if (st.carregando){
       corpo='<div class="perg-res"><div class="perg-res-h"><b>Consultando o painel…</b><span class="pill mute">LGPD: nomes anonimizados</span></div></div>';
     } else if (res){
+      var btnAn='';
+      if (res.contextoAnalise && !res.analise){
+        btnAn='<div class="perg-an-cta"><button type="button" class="btn primary sm" data-perg-analise="1"'+(res.analisando?' disabled':'')+'>'+(res.analisando?'Analisando complexidade e desvios…':'✨ Gerar análise justa (IA)')+'</button></div>';
+      }
+      var boxAn=res.analise?pergAnaliseHTML(res.analise, res.analiseBadge, res.analiseDiag):'';
       corpo='<div class="perg-res" id="pergRes">'+
         '<div class="perg-res-h"><div><b>'+esc(res.titulo)+'</b> <span class="pill mute"'+(res.diag?' title="'+esc(res.diag)+'"':'')+'>'+esc(res.badge||'')+'</span></div><button type="button" class="btn sm" data-perg-fechar="1" aria-label="Fechar resposta">✕</button></div>'+
         (res.texto?'<p class="perg-res-t">'+esc(res.texto)+'</p>':'')+
-        (res.html||'')+
+        (res.html||'')+btnAn+boxAn+
       '</div>';
     }
 
@@ -908,6 +1083,7 @@
   document.addEventListener('click',function(e){
     var t=e.target&&e.target.closest?e.target:null; if (!t) return;
     var ex=t.closest('[data-perg-ex]'); if (ex){ pergExecutar(ex.dataset.pergEx); return; }
+    if (t.closest('[data-perg-analise]')){ pergGerarAnalise(); return; }
     if (t.closest('[data-perg-fechar]')){ state.perg=null; if (typeof renderSalaVisual==='function') renderSalaVisual(); return; }
     if (t.closest('[data-perg-copiar]')){
       var uf=state._pergUltFb; if (!uf) return;
