@@ -6,7 +6,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://*.supabase.co wss://*.supabase.co; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex, nofollow">
-<meta name="painel-versao" content="1.1.1">
+<meta name="painel-versao" content="1.2.0">
 <title>Painel SGQ · CRCO</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23c94f0a'/%3E%3Ctext x='16' y='21' font-family='Arial' font-size='12' font-weight='700' fill='white' text-anchor='middle'%3ESGQ%3C/text%3E%3C/svg%3E">
 <style>
@@ -880,8 +880,56 @@ svg.gm-svg path.svg-draw{stroke-dasharray:var(--svg-len,600);stroke-dashoffset:0
 .gm-concl.crit{color:var(--crit);font-weight:600}
 .gm-concl.good{color:var(--good)}
 .gm-mais{grid-column:1/-1;display:flex;justify-content:center;padding-top:6px}
-@media (prefers-reduced-motion:reduce){.atencao-box,.pg-cab::before,.pg-anim,.gm>.gm-card,.vz-grid>.vz-card,.kpis>.kpi,#kpis .kpi.ofk,dialog.dlg[open],.umenu[open] .umenu-p,#protBox:not([hidden]),svg.gm-svg path.svg-draw,.hb-t i{animation:none!important}.prazo-seg,.seg-pill,.menu-pill,.btn,.segb,.menu .tab,.menu .tab .m-ico,.kpi,.gm-card,.vz-card,.fv-card{transition:none!important}}
-@media print{body{background:#fff!important;background-image:none!important}.top{backdrop-filter:none!important;box-shadow:none!important}.pg-cab{box-shadow:none!important}.pg-cab::before,.menu-pill,.seg-pill,.gm-mais{display:none!important}.atencao-box,.prazo-dec,.pg-anim,.gm>.gm-card,.vz-grid>.vz-card,.kpis>.kpi,#kpis .kpi.ofk,svg.gm-svg path.svg-draw,.hb-t i{animation:none!important;transform:none!important}.atencao-box,.prazo-dec,.panel,.kpi,.gm-card,.vz-card,#kpis .of,.lc-card,.fv-card{box-shadow:none!important}}
+/* 1.2.0: Bento BI Clean (KPIs hero limpos, 1 gauge focal de prazo, mini-cards de apoio e barras em pílula sem poluição) */
+:root{--bg:#F4F6F9;--surface:#FFFFFF;--surface-2:#F1F4F8;--serie:#2563EB;--s-bruto:#2563EB;--s-liq:#6366F1;--glow:rgba(37,99,235,.07)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0a0e1a;--surface:#111726;--surface-2:#171f33;--line:rgba(148,163,184,.14);--line-2:rgba(148,163,184,.24);--serie:#38bdf8;--s-bruto:#38bdf8;--s-liq:#818cf8;--c1:#38bdf8;--c2:#2dd4bf;--c3:#f59e0b;--c4:#f472b6;--c5:#818cf8;--c6:#34d399;--glow:rgba(56,189,248,.10);--glass:rgba(17,23,38,.82)}}
+:root[data-theme="dark"]{--bg:#0a0e1a;--surface:#111726;--surface-2:#171f33;--line:rgba(148,163,184,.14);--line-2:rgba(148,163,184,.24);--serie:#38bdf8;--s-bruto:#38bdf8;--s-liq:#818cf8;--c1:#38bdf8;--c2:#2dd4bf;--c3:#f59e0b;--c4:#f472b6;--c5:#818cf8;--c6:#34d399;--glow:rgba(56,189,248,.10);--glass:rgba(17,23,38,.82)}
+body{background-color:var(--bg);background-image:radial-gradient(880px 320px at 55% -60px,var(--glow),transparent 70%);background-attachment:fixed}
+.livro-h{display:none}
+#kpis .of{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;background:transparent;border:0;box-shadow:none;overflow:visible;padding:0;margin:0 0 18px}
+#kpis .kpi.ofk,#kpis .kpi.ofk:first-of-type{display:flex;flex-direction:column;gap:8px;min-width:0;padding:18px 20px 14px;background:var(--surface);border:1px solid var(--line);border-top:2px solid var(--line);border-radius:var(--r3);box-shadow:var(--shadow-card);position:relative}
+#kpis .kpi.ofk.is-good,#kpis .kpi.ofk.is-good:first-of-type{border-top-color:var(--good)}
+#kpis .kpi.ofk.is-crit,#kpis .kpi.ofk.is-crit:first-of-type{border-top-color:var(--crit)}
+#kpis .kpi.ofk.click:hover{background:var(--surface);transform:translateY(-2px);box-shadow:var(--shadow-hover);border-left-color:var(--line-2);border-right-color:var(--line-2);border-bottom-color:var(--line-2)}
+.ofk-top{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:24px}
+#kpis .kpi.ofk.tem-f .ofk-top{padding-right:30px}
+.ofk-id{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3)}
+.ofk-acts{display:inline-flex;align-items:center;gap:6px;flex:none}
+.ofk-acts .selo{margin:0;font-size:12px;padding:1px 7px 1px 5px;outline:none;border-width:1px}
+.ofk-nm{font-size:14px;font-weight:600;color:var(--ink);margin:0;line-height:1.25}
+#kpis .ofk-v{font-size:36px;font-weight:700;line-height:1.05;letter-spacing:-.02em;text-align:left;justify-self:auto;align-self:flex-start}
+#kpis .ofk-v small{font-size:16px;font-weight:600;color:var(--ink-2);margin-left:3px}
+.ofk-b{font-size:12.5px;color:var(--ink-3);margin:0;line-height:1.35}
+.lv-spark{margin-top:2px}
+.lv-spark .spark{height:42px;margin:0;display:block;width:100%}
+.lv-spark .spark-p{font-size:11px;color:var(--ink-3);margin-top:2px}
+.ofk-foot{border-top:1px solid var(--line);padding-top:9px;margin-top:auto;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:var(--ink-3)}
+.ofk-foot .lv-meta{font-size:12px;color:var(--ink-3)}
+.ofk-foot .lv-lanc .selo{margin:0;font-size:11.5px;padding:1px 7px;outline:none;border-width:1px}
+#kpis .kpi.ofk .kpi-q{position:absolute;top:16px;right:16px}
+#kpis .kpi.ofk .kpi-f{margin-top:4px}
+@media (max-width:960px){#kpis .of{grid-template-columns:1fr}}
+@media (max-width:640px){#kpis .kpi.ofk,#kpis .kpi.ofk:first-of-type{display:flex;flex-direction:column;gap:8px;padding:16px;min-width:0}#kpis .ofk-v{font-size:32px}#kpis .kpi.ofk .lv-spark{display:block}}
+.prazo-bento{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(220px,1fr);gap:14px;margin:0 0 14px}
+@media (max-width:860px){.prazo-bento{grid-template-columns:1fr}}
+.prazo-dec{margin:0;display:flex;flex-direction:column;justify-content:space-between;gap:10px}
+.prazo-seg-cart{background:linear-gradient(90deg,var(--serie),var(--s-liq))}
+.prazo-gauge-card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r3);padding:16px 18px;box-shadow:var(--shadow-card);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;text-align:center}
+.prazo-gauge-t{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3)}
+.prazo-gauge-s{font-size:12.5px;color:var(--ink-2);line-height:1.35}
+.ring-gauge{display:block;flex:none}
+#kpis .apoio{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;background:transparent;border:0;box-shadow:none;overflow:visible;border-radius:0;margin:0 0 14px}
+#kpis .apoio>div{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:13px 15px;box-shadow:var(--shadow-card);margin:0;transition:transform .16s var(--ease-out-expo),border-color .16s ease,box-shadow .2s ease}
+#kpis .apoio>div.click:hover{transform:translateY(-2px);box-shadow:var(--shadow-hover);border-color:var(--line-2)}
+#kpis .apoio .dt{font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-3)}
+@media (max-width:900px){#kpis .apoio{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.hb-t,.track{height:10px;border-radius:999px;background:var(--surface-2)}
+.hb-t i,.fill{border-radius:999px}
+.fill{background:linear-gradient(90deg,var(--serie),var(--s-liq))}
+.fill.over{background:linear-gradient(90deg,var(--warn),var(--crit))}
+@media (min-width:520px){.rosca{flex-direction:row;align-items:center;gap:18px}.rosca .vz-svg{width:152px;margin:0}.rosca-leg{flex:1}}
+@media (prefers-reduced-motion:reduce){.atencao-box,.pg-cab::before,.pg-anim,.gm>.gm-card,.vz-grid>.vz-card,.kpis>.kpi,#kpis .kpi.ofk,dialog.dlg[open],.umenu[open] .umenu-p,#protBox:not([hidden]),svg.gm-svg path.svg-draw,.hb-t i{animation:none!important}.prazo-seg,.seg-pill,.menu-pill,.btn,.segb,.menu .tab,.menu .tab .m-ico,.kpi,.gm-card,.vz-card,.fv-card,#kpis .apoio>div{transition:none!important}}
+@media print{body{background:#fff!important;background-image:none!important}.top{backdrop-filter:none!important;box-shadow:none!important}.pg-cab{box-shadow:none!important}.pg-cab::before,.menu-pill,.seg-pill,.gm-mais{display:none!important}.atencao-box,.prazo-dec,.prazo-gauge-card,.pg-anim,.gm>.gm-card,.vz-grid>.vz-card,.kpis>.kpi,#kpis .kpi.ofk,#kpis .apoio>div,svg.gm-svg path.svg-draw,.hb-t i{animation:none!important;transform:none!important}.atencao-box,.prazo-dec,.prazo-gauge-card,.panel,.kpi,#kpis .kpi.ofk,#kpis .apoio>div,.gm-card,.vz-card,#kpis .of,.lc-card,.fv-card{box-shadow:none!important}}
 </style>
 </head>
 <body>
@@ -1098,41 +1146,41 @@ svg.gm-svg path.svg-draw{stroke-dasharray:var(--svg-len,600);stroke-dashoffset:0
 
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.2/dist/umd/supabase.js" integrity="sha384-Rj26LVGvoeRVR6+mwQmFfcR3QOBEwT+ZmuCWpuiqeTzJpCs0ER4ITAWGb4Hiy3Ok" crossorigin="anonymous"></script>
-<script src="config.js?v=1.1.1"></script>
-<script src="nuvem.js?v=1.1.1"></script>
-<script src="motor.js?v=1.1.1"></script>
-<script src="js/nucleo.js?v=1.1.1"></script>
-<script src="js/prazos.js?v=1.1.1"></script>
-<script src="js/inconformidades.js?v=1.1.1"></script>
-<script src="js/relatorios.js?v=1.1.1"></script>
-<script src="js/kpis.js?v=1.1.1"></script>
-<script src="js/atendimento.js?v=1.1.1"></script>
-<script src="js/ficha.js?v=1.1.1"></script>
-<script src="js/configuracao.js?v=1.1.1"></script>
-<script src="js/tri7.js?v=1.1.1"></script>
-<script src="js/serventias.js?v=1.1.1"></script>
-<script src="js/dados.js?v=1.1.1"></script>
-<script src="js/graficos.js?v=1.1.1"></script>
-<script src="js/desempenho.js?v=1.1.1"></script>
-<script src="js/trabalho.js?v=1.1.1"></script>
-<script src="js/visao.js?v=1.1.1"></script>
-<script src="js/pessoas.js?v=1.1.1"></script>
-<script src="js/visual.js?v=1.1.1"></script>
-<script src="js/certidoes.js?v=1.1.1"></script>
-<script src="js/importar.js?v=1.1.1"></script>
-<script src="js/saude.js?v=1.1.1"></script>
-<script src="js/equipe.js?v=1.1.1"></script>
-<script src="js/catalogo.js?v=1.1.1"></script>
-<script src="js/aprendizagem.js?v=1.1.1"></script>
-<script src="js/pendencias.js?v=1.1.1"></script>
-<script src="js/areapessoas.js?v=1.1.1"></script>
-<script src="js/folha.js?v=1.1.1"></script>
-<script src="js/gargalo.js?v=1.1.1"></script>
-<script src="js/construtor.js?v=1.1.1"></script>
-<script src="js/vhl.js?v=1.1.1"></script>
-<script src="js/exportar.js?v=1.1.1"></script>
-<script src="js/filaviva.js?v=1.1.1"></script>
-<script src="js/navegacao.js?v=1.1.1"></script>
-<script src="js/inicio.js?v=1.1.1"></script>
+<script src="config.js?v=1.2.0"></script>
+<script src="nuvem.js?v=1.2.0"></script>
+<script src="motor.js?v=1.2.0"></script>
+<script src="js/nucleo.js?v=1.2.0"></script>
+<script src="js/prazos.js?v=1.2.0"></script>
+<script src="js/inconformidades.js?v=1.2.0"></script>
+<script src="js/relatorios.js?v=1.2.0"></script>
+<script src="js/kpis.js?v=1.2.0"></script>
+<script src="js/atendimento.js?v=1.2.0"></script>
+<script src="js/ficha.js?v=1.2.0"></script>
+<script src="js/configuracao.js?v=1.2.0"></script>
+<script src="js/tri7.js?v=1.2.0"></script>
+<script src="js/serventias.js?v=1.2.0"></script>
+<script src="js/dados.js?v=1.2.0"></script>
+<script src="js/graficos.js?v=1.2.0"></script>
+<script src="js/desempenho.js?v=1.2.0"></script>
+<script src="js/trabalho.js?v=1.2.0"></script>
+<script src="js/visao.js?v=1.2.0"></script>
+<script src="js/pessoas.js?v=1.2.0"></script>
+<script src="js/visual.js?v=1.2.0"></script>
+<script src="js/certidoes.js?v=1.2.0"></script>
+<script src="js/importar.js?v=1.2.0"></script>
+<script src="js/saude.js?v=1.2.0"></script>
+<script src="js/equipe.js?v=1.2.0"></script>
+<script src="js/catalogo.js?v=1.2.0"></script>
+<script src="js/aprendizagem.js?v=1.2.0"></script>
+<script src="js/pendencias.js?v=1.2.0"></script>
+<script src="js/areapessoas.js?v=1.2.0"></script>
+<script src="js/folha.js?v=1.2.0"></script>
+<script src="js/gargalo.js?v=1.2.0"></script>
+<script src="js/construtor.js?v=1.2.0"></script>
+<script src="js/vhl.js?v=1.2.0"></script>
+<script src="js/exportar.js?v=1.2.0"></script>
+<script src="js/filaviva.js?v=1.2.0"></script>
+<script src="js/navegacao.js?v=1.2.0"></script>
+<script src="js/inicio.js?v=1.2.0"></script>
 </body>
 </html>
