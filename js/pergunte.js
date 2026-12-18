@@ -1,5 +1,5 @@
 /* Painel SGQ · CRCO — js/pergunte.js (2.1.0: Pergunte ao painel — IA híbrida com anonimização LGPD + gerador de feedback) */
-(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/pergunte.js']='2.3.1';
+(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/pergunte.js']='2.3.2';
 
   function pergNorm(s){
     return (typeof semAc==='function'?semAc(s):String(s||'').toLowerCase().trim());
@@ -422,7 +422,7 @@
 
   function pergMetaDossie(tipo, periodo, mesesArr, extra){
     var m={
-      versao:(typeof APP_VERSAO!=='undefined'?APP_VERSAO:'2.3.1'),
+      versao:(typeof APP_VERSAO!=='undefined'?APP_VERSAO:'2.3.2'),
       gerado_em:new Date().toISOString(),
       pergunta:(state.perg&&state.perg.q)||'',
       tipo:tipo,
@@ -506,6 +506,56 @@
     };
   }
 
+  function pergSanitizarTextoIA(txt, mapaNomes){
+    var s=String(txt||'').replace(/\s+/g,' ').trim();
+    if (!s) return '';
+    // Mascara CPF/CNPJ, emails e sequências numéricas longas (>= 5 dígitos, ex.: protocolo/matrícula)
+    s=s.replace(/\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b/g,'[CPF]');
+    s=s.replace(/\b\d{2}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2}\b/g,'[CNPJ]');
+    s=s.replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g,'[EMAIL]');
+    s=s.replace(/\b\d{5,}\b/g,'[NUM]');
+    // Mapa reverso nome normalizado -> PESSOA_N (quando já existe no recorte)
+    var rev={};
+    Object.keys(mapaNomes||{}).forEach(function(cod){
+      var nk=pergNorm(mapaNomes[cod]);
+      if (nk){
+        rev[nk]=cod;
+        var p1=nk.split(/\s+/)[0];
+        if (p1&&p1.length>=3&&!rev[p1]) rev[p1]=cod;
+      }
+    });
+    // Lista todos os nomes conhecidos da equipe (nome completo + primeiro nome >= 3 letras)
+    var cands=[], visto={};
+    pergListaPessoas().forEach(function(nm){
+      var nk=pergNorm(nm);
+      if (nk&&!visto[nk]){ visto[nk]=1; cands.push({termo:nk, sub:rev[nk]||'COLABORADOR', len:nk.length}); }
+      var p1=nk.split(/\s+/)[0];
+      if (p1&&p1.length>=3&&!visto[p1]){ visto[p1]=1; cands.push({termo:p1, sub:rev[p1]||'COLABORADOR', len:p1.length}); }
+    });
+    cands.sort(function(a,b){ return b.len-a.len; });
+    var partes=s.split(/(\s+|[,.;:!?()\/-]+)/);
+    cands.forEach(function(c){
+      var nTok=c.termo.split(/\s+/).length;
+      for (var i=0;i<partes.length;i++){
+        if (!partes[i]||/^\s+|[,.;:!?()\/-]+$/.test(partes[i])) continue;
+        var seg=[], idxs=[], j=i;
+        while (j<partes.length && seg.length<nTok){
+          if (partes[j]&&!/^\s+$/.test(partes[j])&&!/^[,.;:!?()\/-]+$/.test(partes[j])){
+            seg.push(partes[j]); idxs.push(j);
+          } else if (seg.length&&!/^\s+$/.test(partes[j])) break;
+          j++;
+        }
+        if (seg.length===nTok && pergNorm(seg.join(' '))===c.termo){
+          partes[idxs[0]]=c.sub;
+          for (var z=idxs[0]+1;z<=idxs[idxs.length-1];z++) partes[z]='';
+        }
+      }
+    });
+    s=partes.join('').replace(/\s+/g,' ').trim();
+    if (s.length>220) s=s.slice(0,217)+'…';
+    return s;
+  }
+
   function pergExecCompararPessoas(spec, mapa){
     var msEf=pergMesesEfetivos(spec), mSet=pergSetMeses(msEf), lbl=pergLabelMeses(msEf);
     var X=typeof eqExecs==='function'?eqExecs():[];
@@ -520,9 +570,9 @@
     }
     var Xf=fn?X.filter(function(x){ return x.fn===fn; }):X;
 
-    // Index de inconformidades internas no periodo por (pessoa_semAc | codigo) e por tipo/mês
+    // Index de inconformidades internas no periodo por (pessoa_semAc | codigo), por tipo/mês e ocorrências completas
     var incTodosArr=typeof incTodos==='function'?incTodos():[];
-    var incDocP={}, incP={}, incDocTot={}, incTiposP={}, incMesP={};
+    var incDocP={}, incP={}, incDocTot={}, incTiposP={}, incMesP={}, incOcorrP={};
     incTodosArr.forEach(function(r){
       if (typeof grupoDe==='function'&&grupoDe(r)!=='I') return;
       var rm=String(r.d||'').slice(0,7);
@@ -538,6 +588,18 @@
       mT[tk].qtd++;
       var mM=incMesP[pk]=incMesP[pk]||{};
       mM[rm]=(mM[rm]||0)+1;
+      (incOcorrP[pk]=incOcorrP[pk]||[]).push({
+        data:r.d||'',
+        mes:rm,
+        natureza:r.n||'',
+        categoria_marcada:tp,
+        justificativa:r.j||'',
+        observacao:r.o||'',
+        grupo:'Interno'
+      });
+    });
+    Object.keys(incOcorrP).forEach(function(pk){
+      incOcorrP[pk].sort(function(a,b){ return b.data<a.data?-1:b.data>a.data?1:0; });
     });
 
     // Agrupa por pessoa na funcao filtrada e mapeia naturezas/tempo/etapa/mês para ajuste justo de complexidade (mix) e dossiê completo
@@ -686,9 +748,19 @@
     }).join(' · ');
     if (medGrupoDocs!=null && taxaGrupo!=null) resumoTxt+=' · Referência'+(fn?' em '+fn:'')+': mediana '+Math.round(medGrupoDocs)+' docs e taxa '+pct(taxaGrupo)+'.';
 
-    var mapaAnon={}, itensAnon=linhas.map(function(l, idx){
+    var mapaAnon={};
+    linhas.forEach(function(l, idx){ mapaAnon['PESSOA_'+(idx+1)]=l.nome; });
+    var itensAnon=linhas.map(function(l, idx){
       var cod='PESSOA_'+(idx+1);
-      mapaAnon[cod]=l.nome;
+      var occs=(incOcorrP[l.k]||[]).slice(0,10).map(function(oc){
+        return {
+          mes:oc.mes,
+          natureza:oc.natureza,
+          categoria_marcada:oc.categoria_marcada,
+          justificativa:pergSanitizarTextoIA(oc.justificativa, mapaAnon),
+          observacao:pergSanitizarTextoIA(oc.observacao, mapaAnon)
+        };
+      });
       return {
         pessoa:cod,
         docs:l.docs,
@@ -700,7 +772,8 @@
         pct_atos_complexos:l.pctComplex!=null?Math.round(l.pctComplex):null,
         mediana_etapa_du:l.pzMed!=null?Math.round(l.pzMed*10)/10:null,
         amostra_pequena:l.docs>0&&l.docs<(typeof MIN_PROD!=='undefined'?MIN_PROD:30),
-        principais_naturezas:l.topNats||[]
+        principais_naturezas:l.topNats||[],
+        ocorrencias_reais:occs
       };
     });
 
@@ -775,6 +848,7 @@
         mix_naturezas:mixNats,
         por_funcao_etapa:porFnEt,
         inconformidades_por_tipo:incT,
+        ocorrencias_inconformidades:incOcorrP[l.k]||[],
         evolucao_mensal:evol
       };
     });
@@ -1082,9 +1156,11 @@
   }
 
   // ——— Gerador de Feedback (anonimizado no Gemini ou fallback local) ———
-  function pergDadosFeedback(nomePessoa, mes){
+  function pergDadosFeedback(nomePessoa, mes, meses){
     var k=typeof chavePessoa==='function'?chavePessoa(nomePessoa):pergNorm(nomePessoa);
     var kSem=pergNorm(nomePessoa);
+    var msEf=(meses&&meses.length)?meses:(mes?[mes]:null);
+    var mSet=pergSetMeses(msEf);
     var d=null;
     if (typeof paFolhaDados==='function'){
       try{ d=paFolhaDados(k); }catch(e){}
@@ -1096,30 +1172,62 @@
     });
     var nomeReal=d?d.nome:(pKey?D.pessoas[pKey]:nomePessoa);
     var p=pKey?D.P[pKey]:null, incList=(pKey&&D.I[pKey]&&D.I[pKey].recs)||[];
-    var incInt=incList.filter(function(r){ return typeof grupoDe!=='function'||grupoDe(r)==='I'; });
+    var incInt=incList.filter(function(r){
+      var okG=(typeof grupoDe!=='function'||grupoDe(r)==='I');
+      var okM=!mSet||!!mSet[String(r.d||'').slice(0,7)];
+      return okG&&okM;
+    });
     var docsTotal=d?d.docs:(p?p.docs:0);
     var fn=d?d.fn:'(função principal)';
 
     // Caso não tenha Desempenho Usuário carregado, busca volume nas execuções (eqExecs)
     if (!docsTotal && typeof eqExecs==='function'){
-      var X=eqExecs().filter(function(x){ return (!mes||x.m===mes)&&(x.k===kSem||x.k.indexOf(kSem)>=0); });
+      var X=eqExecs().filter(function(x){ return (!mSet||!!mSet[x.m])&&(x.k===kSem||x.k.indexOf(kSem)>=0); });
       if (X.length){
         var ds={}, fns={}; X.forEach(function(x){ ds[x.c]=1; fns[x.fn]=(fns[x.fn]||0)+1; });
         docsTotal=Object.keys(ds).length;
         fn=Object.keys(fns).sort(function(a,b){ return fns[b]-fns[a]; })[0]||fn;
-        if (!incInt.length && typeof incTodos==='function'){
-          incInt=incTodos().filter(function(r){ return (typeof grupoDe!=='function'||grupoDe(r)==='I') && pergNorm(r.r)===kSem; });
-        }
       }
     }
+    if (!incInt.length && typeof incTodos==='function'){
+      incInt=incTodos().filter(function(r){
+        var okG=(typeof grupoDe!=='function'||grupoDe(r)==='I');
+        var okM=!mSet||!!mSet[String(r.d||'').slice(0,7)];
+        return okG&&okM&&pergNorm(r.r)===kSem;
+      });
+    }
+
+    var incOrd=incInt.slice().sort(function(a,b){ return String(b.d||'')<String(a.d||'')?-1:String(b.d||'')>String(a.d||'')?1:0; });
+    var ocorrenciasCompletas=incOrd.map(function(r){
+      var cat=(typeof catDe==='function'?catDe(r):(r.tp||'Outro'));
+      return {
+        data:r.d||'',
+        mes:String(r.d||'').slice(0,7),
+        natureza:r.n||'',
+        categoria_marcada:cat,
+        justificativa:r.j||'',
+        observacao:r.o||'',
+        grupo:(typeof grupoDe==='function'&&grupoDe(r)==='E')?'Externo':'Interno'
+      };
+    });
+    var ocorrenciasReais=ocorrenciasCompletas.slice(0,25).map(function(oc){
+      return {
+        mes:oc.mes,
+        natureza:oc.natureza,
+        categoria_marcada:oc.categoria_marcada,
+        justificativa:pergSanitizarTextoIA(oc.justificativa),
+        observacao:pergSanitizarTextoIA(oc.observacao)
+      };
+    });
 
     var porErr={};
-    incInt.forEach(function(r){ var c=catDe(r); porErr[c]=(porErr[c]||0)+1; });
+    incInt.forEach(function(r){ var c=(typeof catDe==='function'?catDe(r):(r.tp||'Outro')); porErr[c]=(porErr[c]||0)+1; });
     var topErros=Object.keys(porErr).sort(function(a,b){ return porErr[b]-porErr[a]; }).slice(0,4).map(function(c){ return {erro:c, qtd:porErr[c]}; });
 
+    var periodoLbl=msEf?pergLabelMeses(msEf):(d?d.periodo:(typeof nomePeriodo==='function'?nomePeriodo():'período atual'));
     var resumoAnon={
       colaborador:'COLABORADOR',
-      periodo:d?d.periodo:(typeof nomePeriodo==='function'?nomePeriodo():'período atual'),
+      periodo:periodoLbl,
       funcao_principal:fn,
       documentos:docsTotal,
       dias_ativos:d?d.da:null,
@@ -1130,11 +1238,18 @@
       ritmo_vs_equipe:(d&&d.ritmo!=null)?Math.round(d.ritmo*100)/100:null,
       naturezas_criticas:(d&&d.nats?d.nats.filter(function(n){ return n.acima; }).map(function(n){ return n.nat+' ('+n.inc+'/'+n.docs+')'; }):[]),
       top_erros:topErros,
+      ocorrencias_reais:ocorrenciasReais,
       funcoes_aptas:d?d.funcoesSabe:null,
       pops_aptos:d?d.aptos:null
     };
 
-    return {nomeReal:nomeReal, kRel:pKey||kSem, resumo:resumoAnon};
+    var dossie={
+      meta:pergMetaDossie('feedback', periodoLbl, msEf, {colaborador:nomeReal, funcao:fn}),
+      resumo:Object.assign({}, resumoAnon, {colaborador:nomeReal}),
+      ocorrencias_inconformidades:ocorrenciasCompletas
+    };
+
+    return {nomeReal:nomeReal, kRel:pKey||kSem, resumo:resumoAnon, dossie:dossie};
   }
 
   function pergFeedbackLocal(res){
@@ -1158,7 +1273,11 @@
       atencao.push('Amostra reduzida no período ('+res.documentos+' docs com '+res.inconformidades_internas+' ocorrência(s)) — acompanhar tendência no próximo mês.');
     }
     if (res.top_erros && res.top_erros.length){
-      atencao.push('Tipos de erro mais frequentes: '+res.top_erros.map(function(e){ return e.erro+' ('+e.qtd+')'; }).join(', ')+'.');
+      atencao.push('Tipos de erro mais frequentes (categoria marcada): '+res.top_erros.map(function(e){ return e.erro+' ('+e.qtd+')'; }).join(', ')+'.');
+    }
+    var obsReais=(res.ocorrencias_reais||[]).filter(function(o){ return o.observacao; }).slice(0,2);
+    if (obsReais.length){
+      atencao.push('Conferir texto real das observações (a categoria pode estar divergente): '+obsReais.map(function(o){ return '"'+o.observacao.slice(0,90)+'"'; }).join(' · ')+'.');
     }
     if (res.naturezas_criticas && res.naturezas_criticas.length){
       atencao.push('Atenção especial nas naturezas: '+res.naturezas_criticas.join('; ')+'.');
@@ -1207,9 +1326,10 @@
     if (tipo==='feedback'){
       var nm=pergResolverPessoa(spec.pessoa||(spec.pessoas&&spec.pessoas[0]), mapa);
       if (!nm) return {titulo:'Feedback do colaborador', badge:origem, texto:'Não identifiquei o nome do colaborador na pergunta. Cite o nome completo ou o primeiro nome.', html:''};
-      var info=pergDadosFeedback(nm, spec.mes);
+      var info=pergDadosFeedback(nm, spec.mes, spec.meses);
       var fb=pergFeedbackLocal(info.resumo);
-      return {titulo:'Sugestão de feedback · '+info.nomeReal, badge:origem, texto:fb.resumo_executivo, html:pergFeedbackHTML(info, fb, origem), _fbInfo:info};
+      if (info.dossie) info.dossie.feedback_gerado=fb;
+      return {titulo:'Sugestão de feedback · '+info.nomeReal, badge:origem, texto:fb.resumo_executivo, html:pergFeedbackHTML(info, fb, origem), dossie:info.dossie, _fbInfo:info};
     }
     var out=null;
     if (tipo==='dinamico') out=pergExecDinamico(spec, mapa);
@@ -1254,17 +1374,20 @@
 
     // Se for feedback, tenta gerar o texto final via Gemini com apenas o resumo numérico anonimizado
     if (specLocal.tipo==='feedback'){
-      var info=pergDadosFeedback(specLocal.pessoa, specLocal.mes);
+      var info=pergDadosFeedback(specLocal.pessoa, specLocal.mes, specLocal.meses);
       window.nuvem.chamarFuncao('pergunte-painel', {modo:'feedback', resumo:info.resumo}).then(function(r){
         if (r&&r.ok&&r.data&&r.data.pontos_fortes){
-          finalizar({titulo:'Sugestão de feedback · '+info.nomeReal, badge:'IA · Gemini (anonimizado)', texto:r.data.resumo_executivo||'', html:pergFeedbackHTML(info, r.data, 'Gemini 0800 (LGPD)')});
+          if (info.dossie) info.dossie.feedback_gerado=r.data;
+          finalizar({titulo:'Sugestão de feedback · '+info.nomeReal, badge:'IA · Gemini (anonimizado)', texto:r.data.resumo_executivo||'', html:pergFeedbackHTML(info, r.data, 'Gemini 0800 (LGPD)'), dossie:info.dossie});
         } else {
           var fbLoc=pergFeedbackLocal(info.resumo);
-          finalizar(comDiag({titulo:'Sugestão de feedback · '+info.nomeReal, badge:'Motor local', texto:fbLoc.resumo_executivo, html:pergFeedbackHTML(info, fbLoc, 'Motor local')}, r&&r.error?r.error:'resposta sem texto'));
+          if (info.dossie) info.dossie.feedback_gerado=fbLoc;
+          finalizar(comDiag({titulo:'Sugestão de feedback · '+info.nomeReal, badge:'Motor local', texto:fbLoc.resumo_executivo, html:pergFeedbackHTML(info, fbLoc, 'Motor local'), dossie:info.dossie}, r&&r.error?r.error:'resposta sem texto'));
         }
       }).catch(function(err){
         var fbLoc2=pergFeedbackLocal(info.resumo);
-        finalizar(comDiag({titulo:'Sugestão de feedback · '+info.nomeReal, badge:'Motor local', texto:fbLoc2.resumo_executivo, html:pergFeedbackHTML(info, fbLoc2, 'Motor local')}, err&&err.message?err.message:'sem conexão com a função'));
+        if (info.dossie) info.dossie.feedback_gerado=fbLoc2;
+        finalizar(comDiag({titulo:'Sugestão de feedback · '+info.nomeReal, badge:'Motor local', texto:fbLoc2.resumo_executivo, html:pergFeedbackHTML(info, fbLoc2, 'Motor local'), dossie:info.dossie}, err&&err.message?err.message:'sem conexão com a função'));
       });
       return;
     }
@@ -1282,10 +1405,11 @@
         if (sp.tipo==='feedback'){
           var nmFb=pergResolverPessoa((sp.pessoas&&sp.pessoas[0])||(anon.encontrados&&anon.encontrados[0]), anon.mapa);
           if (nmFb){
-            var inf=pergDadosFeedback(nmFb, sp.mes);
+            var inf=pergDadosFeedback(nmFb, sp.mes, (sp.meses&&sp.meses.length)?sp.meses:specLocal.meses);
             return window.nuvem.chamarFuncao('pergunte-painel',{modo:'feedback',resumo:inf.resumo}).then(function(rf){
               var fbR=(rf&&rf.ok&&rf.data&&rf.data.pontos_fortes)?rf.data:pergFeedbackLocal(inf.resumo);
-              finalizar({titulo:'Sugestão de feedback · '+inf.nomeReal, badge:'IA · Gemini', texto:fbR.resumo_executivo||'', html:pergFeedbackHTML(inf, fbR, 'Gemini 0800 (LGPD)')});
+              if (inf.dossie) inf.dossie.feedback_gerado=fbR;
+              finalizar({titulo:'Sugestão de feedback · '+inf.nomeReal, badge:'IA · Gemini', texto:fbR.resumo_executivo||'', html:pergFeedbackHTML(inf, fbR, 'Gemini 0800 (LGPD)'), dossie:inf.dossie});
             });
           }
         }
