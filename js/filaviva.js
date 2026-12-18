@@ -3,8 +3,8 @@
  * Regras automáticas: (1) zero incentivo perverso (não redistribui 4+d); (2) só remaneja Análise para quem tem experiência comprovada na etapa Análise;
  * (3) Coringa da Minuta (Alton) absorve minutas recentes de analistas híbridos para liberar Análise; (4) Ordem de Ataque individual e PDF A4 pronto. */
 (function(global){
-  var FV_VER = '1.0.0';
-  if (typeof window !== 'undefined') (window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/filaviva.js']='1.0.0';
+  var FV_VER = '1.1.0';
+  if (typeof window !== 'undefined') (window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/filaviva.js']='1.1.0';
 
   var M = (typeof Motor !== 'undefined') ? Motor : (typeof require === 'function' ? require('../motor.js') : null);
   var SIMPLE_RX = /contrato - pmcmv|onr - contrato|requerimento averbacao|leilao negativo|baixa alienacao|estado civil/i;
@@ -448,6 +448,8 @@
       total: unicos.length,
       vencidos: 0, hoje: 0, em3d: 0, em7d: 0, em8p: 0,
       parados5d: 0,
+      idadeAbertoMed: medianaSafe(unicos.map(function(d){ return d.de; })),
+      idadeAbertoP90: (function(){ var s = unicos.map(function(d){ return d.de; }).filter(function(v){ return v != null && !isNaN(v); }).sort(function(a, b){ return a - b; }); if (!s.length) return null; var idx = (s.length - 1) * 0.9, lo = Math.floor(idx), hi = Math.ceil(idx); return s[lo] + (s[hi] - s[lo]) * (idx - lo); })(),
       filaAnalise: 0, filaReanalise: 0, filaMinuta: 0, filaRevisao: 0,
       etapas: [],
       colaboradores: [],
@@ -603,7 +605,7 @@
         var expAn = (pf.analiseNat && pf.analiseNat[n.nat]) || 0;
         if (expAn < minExpAnalise) return null;
         var nm = pf.natMap[n.nat];
-        var taxaRef = (nm && nm.n >= 5) ? nm.taxa : (pf.taxa6m != null ? pf.taxa6m : 5);
+        var taxaRef = fvTaxaSuavizada(nm, pf.taxa6m, 10);
         var m = mesaPorNorm[pf.norm];
         return {
           nome: pf.nome,
@@ -734,7 +736,7 @@
         var expAn = (pf.analiseNat && pf.analiseNat[nat]) || 0;
         if (!m || m.norm === origNorm || expAn < minExpAnalise) return null;
         var nm = pf.natMap[nat];
-        return { m: m, pf: pf, expAn: expAn, taxa: (nm && nm.n >= 5) ? nm.taxa : (pf.taxa6m != null ? pf.taxa6m : 5) };
+        return { m: m, pf: pf, expAn: expAn, taxa: fvTaxaSuavizada(nm, pf.taxa6m, 10) };
       }).filter(Boolean);
     }
 
@@ -1159,7 +1161,7 @@
     h.push('<div class="fv-top">' +
       '<div class="fv-meta">' +
         '<span class="chip ok">✓ ' + res.total + ' protocolos únicos (' + escSafe(fvState.em || 'agora') + ')</span>' +
-        '<span class="chip">' + res.vencidos + ' vencidos · ' + res.hoje + ' hoje · ' + res.parados5d + ' parados 5+d</span>' +
+        '<span class="chip">' + res.vencidos + ' vencidos · ' + res.hoje + ' hoje · ' + res.parados5d + ' parados 5+d' + (res.idadeAbertoMed != null ? ' · idade na etapa: med ' + f1Str(res.idadeAbertoMed) + 'd / P90 ' + f1Str(res.idadeAbertoP90) + 'd' : '') + '</span>' +
       '</div>' +
       '<div class="fv-acts">' +
         '<button type="button" class="btn primary" id="fvImprimir">Gerar PDF Completo (A4)</button>' +
@@ -1251,12 +1253,21 @@
     el.innerHTML = h.join('');
   }
 
+  function fvTaxaSuavizada(nm, priorTaxa, kPeso){
+    var k = kPeso != null ? kPeso : 10;
+    var p0 = (priorTaxa != null && !isNaN(priorTaxa) ? priorTaxa : 5) / 100;
+    if (!nm || !nm.n) return p0 * 100;
+    var err = nm.err != null ? nm.err : (nm.taxa != null ? nm.taxa / 100 * nm.n : 0);
+    return ((err + k * p0) / (nm.n + k)) * 100;
+  }
+
   global.renderFilaViva = renderFilaViva;
   global.FilaViva = {
     fvProcessarLinhas: fvProcessarLinhas,
     fvAnalisarHistorico: fvAnalisarHistorico,
     fvOrdemAtaque: fvOrdemAtaque,
     fvCalcularPainel: fvCalcularPainel,
+    fvTaxaSuavizada: fvTaxaSuavizada,
     fvTextoRemanejamento: fvTextoRemanejamento,
     fvHtmlImpressao: fvHtmlImpressao
   };
