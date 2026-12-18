@@ -1,5 +1,5 @@
 /* Painel SGQ · CRCO — js/inconformidades.js (0.12.0: o app.js foi dividido por página; tudo continua no mesmo escopo global, na ordem do index.html) */
-(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/inconformidades.js']='1.1.0';
+(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/inconformidades.js']='1.1.1';
   var INC_PASSO=50;
   function incRecs(){ var out=[]; Object.keys(state.inconf).sort().forEach(function(m){ if (state.periodo==='todos'||state.periodo===m) out=out.concat(state.inconf[m]); }); return out; }
   function incTodos(){ var out=[]; Object.keys(state.inconf).forEach(function(m){ out=out.concat(state.inconf[m]); }); return out; }
@@ -44,6 +44,13 @@
   }
   function kpi1SinalTxt(sinal){
     return sinal==='alta'?'mudança real ↑':sinal==='baixa'?'melhora real ↓':sinal==='pequena'?'amostra pequena':sinal==='normal'?'oscilação normal':'';
+  }
+  function kpi1Maturidade(m, agoraMs){
+    if (!m||!/^\d{4}-\d{2}$/.test(m)) return {maduro:true, txt:''};
+    if (typeof mesParcial==='function'&&mesParcial(m)) return {maduro:false, parcial:true, txt:'mês parcial'};
+    var p=m.split('-').map(Number), fim=Date.UTC(p[0],p[1],0,23,59,59), ref=agoraMs!=null?agoraMs:Date.now(), dias=Math.floor((ref-fim)/864e5);
+    if (dias>=0&&dias<15) return {maduro:false, parcial:false, dias:dias, txt:'em maturação'};
+    return {maduro:true, txt:''};
   }
   function kpi1MixAjustado(meses, todos){
     if (!meses||meses.length<2) return null;
@@ -95,8 +102,8 @@
     if (meses.length){
       var kv=meses.map(function(m){ return kpi1Mes(state.docs[m].atos,todos); }), cep=kpi1BandaP(kv,meses), mix=kpi1MixAjustado(meses,todos);
       h+='<div class="sub-h">Mês a mês</div><div class="tbl-wrap"><table style="max-width:1020px"><thead><tr><th>Mês</th><th>Registrados</th><th>Com inconformidade</th><th>KPI-01</th><th>Ajustado (mix)</th><th>Erro externo</th><th>Erros / 100 atos</th><th>Sinal (p-chart)</th></tr></thead><tbody>'+
-      meses.map(function(m,i){ var q=kv[i], mx=mix&&mix[i];
-        return '<tr><td>'+nomeMes(m)+'</td><td>'+q.n+'</td><td>'+q.c+'</td><td><b>'+pct(q.k)+'</b></td><td title="'+(mx?'Efeito mix: '+(mx.efeitoMix>=0?'+':'')+numBR(mx.efeitoMix,1)+' p.p.':'')+'">'+(mx?pct(mx.pad):'—')+'</td><td>'+pct(q.ke)+'</td><td>'+(q.u!=null?numBR(q.u,1):'—')+'</td><td>'+(cep?kpi1SinalPill(cep.sinal[i]):(q.n>0&&q.n<K1_MIN_AMOSTRA?kpi1SinalPill('pequena'):'—'))+'</td></tr>'; }).join('')+'</tbody></table></div>';
+      meses.map(function(m,i){ var q=kv[i], mx=mix&&mix[i], mat=kpi1Maturidade(m);
+        return '<tr><td>'+nomeMes(m)+(!mat.maduro&&!mat.parcial?' <span class="pill warn" title="Nos primeiros 15 dias após o fechamento, moderações atrasadas ainda podem elevar o KPI-01">em maturação</span>':'')+'</td><td>'+q.n+'</td><td>'+q.c+'</td><td><b>'+pct(q.k)+'</b></td><td title="'+(mx?'Efeito mix: '+(mx.efeitoMix>=0?'+':'')+numBR(mx.efeitoMix,1)+' p.p.':'')+'">'+(mx?pct(mx.pad):'—')+'</td><td>'+pct(q.ke)+'</td><td>'+(q.u!=null?numBR(q.u,1):'—')+'</td><td>'+(cep?kpi1SinalPill(cep.sinal[i]):(q.n>0&&q.n<K1_MIN_AMOSTRA?kpi1SinalPill('pequena'):'—'))+'</td></tr>'; }).join('')+'</tbody></table></div>';
       if (mix){ var uf=-1; for (var mi=meses.length-1;mi>=0;mi--){ if (mix[mi]&&!(typeof mesParcial==='function'&&mesParcial(meses[mi]))){ uf=mi; break; } }
         if (uf>=0){ var mu=mix[uf]; h+='<p class="hint"><b>Ajustado (mix)</b> estima quanto seria o KPI-01 se o mês tivesse a mesma proporção histórica de naturezas. Em '+nomeMes(meses[uf])+': real <b>'+pct(mu.real)+'</b> vs ajustado <b>'+pct(mu.pad)+'</b> (efeito mix de '+(mu.efeitoMix>=0?'+':'')+numBR(mu.efeitoMix,1)+' p.p.).</p>'; } }
     } }
