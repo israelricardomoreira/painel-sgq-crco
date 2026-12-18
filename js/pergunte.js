@@ -1,5 +1,5 @@
 /* Painel SGQ · CRCO — js/pergunte.js (2.1.0: Pergunte ao painel — IA híbrida com anonimização LGPD + gerador de feedback) */
-(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/pergunte.js']='2.1.0';
+(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/pergunte.js']='2.2.0';
 
   function pergNorm(s){
     return (typeof semAc==='function'?semAc(s):String(s||'').toLowerCase().trim());
@@ -121,7 +121,8 @@
     var mBr=t.match(/\b(\d{1,2})\/(20\d{2})\b/);
     if (mBr) return mBr[2]+'-'+(+mBr[1]<10?'0':'')+(+mBr[1]);
     var mm={jan:'01',janeiro:'01',fev:'02',fevereiro:'02',mar:'03',marco:'03',abr:'04',abril:'04',mai:'05',maio:'05',jun:'06',junho:'06',jul:'07',julho:'07',ago:'08',agosto:'08',set:'09',setembro:'09',out:'10',outubro:'10',nov:'11',novembro:'11',dez:'12',dezembro:'12'};
-    var mAbr=t.match(/\b(jan(?:eiro)?|fev(?:ereiro)?|mar(?:co)?|abr(?:il)?|mai(?:o)?|jun(?:ho)?|jul(?:ho)?|ago(?:sto)?|set(?:embro)?|out(?:ubro)?|nov(?:embro)?|dez(?:embro)?)(?:\s*\/\s*(\d{2,4})|\s+de\s+(\d{4}))?/);
+    var mAbr=t.match(/\b(jan(?:eiro)?|fev(?:ereiro)?|mar(?:co)?|abr(?:il)?|mai(?:o)?|jun(?:ho)?|jul(?:ho)?|ago(?:sto)?|set(?:embro)?|out(?:ubro)?|nov(?:embro)?|dez(?:embro)?)\b(?:\s*\/\s*(\d{2,4})|\s+de\s+(\d{4}))?/);
+    if (mAbr && mAbr[1]==='marco' && /\bmarco legal\b/.test(t)) mAbr=null;
     if (mAbr){
       var mn=mm[mAbr[1]];
       var ano=mAbr[2]?(mAbr[2].length===2?'20'+mAbr[2]:mAbr[2]):(mAbr[3]||'');
@@ -161,16 +162,67 @@
     if (pessoas.length){
       return {tipo:'comparar_pessoas', pessoas:pessoas, funcao:fn, mes:mes, titulo:'Produção e qualidade'+(fn?' · '+fn:''), explicacao:'Comparando documentos trabalhados e inconformidades internas.'};
     }
-    if (/\b(balcao|central|onr)\b/.test(t) && /\b(vs|contra|compar|origem|por cento|%)\b/.test(t)){
-      return {tipo:'balcao_central', mes:mes, titulo:'Balcão × Central (ONR)', explicacao:'Comparativo de volume, prazo e participação no RI.'};
+
+    // Detecta base e filtros compostos para o Motor Dinâmico Universal (PN_FONTES)
+    var fonte='atos';
+    if (/\b(certidao|certidoes)\b/.test(t)) fonte='cert';
+    else if (/\b(senha|senhas|fila|filas)\b/.test(t)) fonte='senhas';
+    else if (/\b(inconform|erro|erros|falha|falhas)\b/.test(t)) fonte='inc';
+    else if (/\b(rc|rtd|rpj|registro civil|malote|intimac)\b/.test(t)) fonte='docs';
+    else if (/\b(andamento|andamentos)\b/.test(t)) fonte='andam';
+
+    var filtros=[];
+    var NAT_TERMOS=['contrato','escritura','hipoteca','alienacao','reurb','inventario','averbacao','usucapiao','incorporacao','desmembramento','retificacao','loteamento','casamento','nascimento','obito','penhor'];
+    for (var ni=0;ni<NAT_TERMOS.length;ni++){
+      if (new RegExp('\\b'+NAT_TERMOS[ni]+'s?\\b').test(t)){
+        filtros.push({campo:fonte==='cert'?'tipoCert':'natureza', op:'contem', val:NAT_TERMOS[ni]});
+        break;
+      }
     }
+    if (/\breingress/.test(t) && fonte==='atos') filtros.push({campo:'reing', op:'igual', val:'Sim'});
+
+    var pedePrazo=/\b(no prazo|em dia|pontualidade|atingimento)\b/.test(t);
+    var pedeTempo=/\b(tempo|mediana|media|demora|demorado|duracao|dias uteis)\b/.test(t);
+    var campoMed=fonte==='cert'?(pedePrazo?'noPrazo':'hu'):fonte==='senhas'?'espera':fonte==='docs'?(pedePrazo?'noPrazo':'dias'):(pedePrazo?'noPrazo':'bruto');
+    var medida=pedePrazo?'pct':pedeTempo?(/\bmedia\b/.test(t)?'media':/\bp90\b/.test(t)?'p90':'mediana'):'qtd';
+
+    // 1. Dia da semana
+    if (/\b(dia da semana|dias da semana|segunda|terca|quarta|quinta|sexta)\b/.test(t)){
+      return {tipo:'dinamico', fonte:fonte, mes:mes, filtros:filtros, agrupar:'dow', medida:medida, campoMed:campoMed, valPct:'Sim', grafico:'barras', ordenar:'natural', titulo:'Por dia da semana', explicacao:'Distribuição real por dia da semana com os dados carregados.'};
+    }
+    // 2. Hora / pico horário
+    if (/\b(hora|horas|horario|horarios|pico)\b/.test(t) && (fonte==='senhas'||fonte==='cert'||fonte==='andam'||/\b(atend|senha|certid)\b/.test(t))){
+      var fHora=fonte==='atos'?'senhas':fonte;
+      return {tipo:'dinamico', fonte:fHora, mes:mes, filtros:filtros, agrupar:'hora', medida:medida, campoMed:fHora==='senhas'?'espera':'hu', valPct:'Sim', grafico:'barras', ordenar:'natural', titulo:'Distribuição por hora do dia', explicacao:'Volume e ritmo por faixa horária.'};
+    }
+    // 3. Balcão vs Central (ONR) em atos ou certidões (inclusive com filtro de natureza ex.: contratos)
+    if (/\b(balcao|central|onr)\b/.test(t) && (/\b(vs|contra|compar|entre|no|com)\b/.test(t) || filtros.length || fonte==='cert')){
+      var fOrig=(fonte==='cert')?'cert':'atos';
+      return {tipo:'dinamico', fonte:fOrig, mes:mes, filtros:filtros, agrupar:'origem', medida:medida, campoMed:fOrig==='cert'?(pedePrazo?'noPrazo':'hu'):(pedePrazo?'noPrazo':'bruto'), valPct:'Sim', grafico:'barras', titulo:(fOrig==='cert'?'Certidões · ':'Atos RI · ')+'Balcão × Central', explicacao:'Cruzamento direto por origem com os filtros solicitados.'};
+    }
+    // 4. Motivos de cancelamento
+    if (/\b(motivo|motivos)\b/.test(t) && /\b(cancel|devoluc|devolvido)\b/.test(t)){
+      filtros.push({campo:'cancelado', op:'igual', val:'Sim'});
+      return {tipo:'dinamico', fonte:'atos', mes:mes, filtros:filtros, agrupar:'motivo', medida:'qtd', grafico:'barras', titulo:'Motivos de cancelamento', explicacao:'Distribuição dos protocolos não registrados por motivo.'};
+    }
+    // 5. Certidões por tipo, situação ou mês
+    if (fonte==='cert'){
+      var agCert=/\b(mes|meses|evoluc)\b/.test(t)?'mes':/\b(tipo|modalidade)\b/.test(t)?'tipoCert':(/\b(balcao|central|origem)\b/.test(t)?'origem':'tipoCert');
+      return {tipo:'dinamico', fonte:'cert', mes:agCert==='mes'?'todos':mes, filtros:filtros, agrupar:agCert, medida:pedePrazo?'pct':pedeTempo?'mediana':'qtd', campoMed:pedePrazo?'noPrazo':'hu', valPct:'Sim', grafico:agCert==='mes'?'linha':'barras', titulo:'Certidões · análise dinâmica', explicacao:'Apuração sobre pedidos de certidão (fora fluxo de intimação quando prazo).'};
+    }
+    // 6. Filtro específico por natureza (ex.: tempo dos contratos mês a mês ou por origem)
+    if (filtros.length && fonte==='atos'){
+      var agNat=/\b(mes|meses|evoluc|tendencia)\b/.test(t)?'mes':'natureza';
+      return {tipo:'dinamico', fonte:'atos', mes:agNat==='mes'?'todos':mes, filtros:filtros, agrupar:agNat, medida:medida==='qtd'&&pedeTempo?'mediana':medida, campoMed:campoMed, valPct:'Sim', grafico:agNat==='mes'?'linha':'barras', titulo:'Recorte por natureza', explicacao:'Filtro aplicado diretamente nas naturezas da base.'};
+    }
+
     if (/\b(erro|erros|inconform|causa|motivo|falha)\b/.test(t) && !/\bevoluc|mes a mes|tendencia\b/.test(t)){
       return {tipo:'ranking_erros', mes:mes, titulo:'Principais causas de inconformidade', explicacao:'Pareto das inconformidades registradas no período.'};
     }
-    if (/\b(natureza|naturezas|ato mais demorado|demoram mais|contratos|escritura)\b/.test(t)){
+    if (/\b(natureza|naturezas|ato mais demorado|demoram mais)\b/.test(t)){
       return {tipo:'ranking_naturezas', mes:mes, titulo:'Prazos por natureza', explicacao:'Top naturezas por volume e mediana até o registro.'};
     }
-    if (/\b(senha|senhas|atendimento|espera|fila|balcao)\b/.test(t) && !/\btitulo|protocolo|ato\b/.test(t)){
+    if (/\b(senha|senhas|atendimento|espera|fila)\b/.test(t) && !/\btitulo|protocolo|ato\b/.test(t)){
       return {tipo:'senhas_ritmo', mes:mes, titulo:'Atendimento e filas (senhas)', explicacao:'Volume de senhas e tempo médio de espera por fila.'};
     }
     if (/\b(cancel|devolucao|devolvido|kpi-02 comp)\b/.test(t)){
@@ -333,6 +385,22 @@
       '</div>';
     }).join('');
 
+    var zerados=linhas.filter(function(l){ return l.destaque&&l.docs===0; });
+    var avisoZero=zerados.length?'<p class="hint" style="margin:4px 0 0">'+esc(zerados.map(function(z){ return z.nome; }).join(', '))+' sem execuções'+(fn?' em '+esc(fn):'')+(m?' em '+esc(nomeMes(m)):'')+'. Troque o Período do topo para "Todos os meses" para ampliar a amostra.</p>':'';
+
+    // Gráfico SVG comparativo (produção × colegas)
+    var W=640, lh=30, pl=148, pr=78, pt=10, pb=10, H=pt+pb+linhas.length*lh;
+    var svgCmp='<svg class="vz-svg" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Comparativo de produção">';
+    linhas.forEach(function(l,i){
+      var cy=pt+i*lh+lh/2, wBar=l.docs?Math.max(4,(W-pl-pr)*(l.docs/mxDocs)):0;
+      var nm=l.nome.length>18?l.nome.slice(0,17)+'…':l.nome;
+      svgCmp+='<text x="'+(pl-8)+'" y="'+(cy+4)+'" text-anchor="end" font-size="11.5" font-weight="'+(l.destaque?'700':'500')+'" style="fill:'+(l.destaque?'var(--ink)':'var(--ink-2)')+'">'+esc(nm)+'</text>'+
+        '<rect x="'+pl+'" y="'+(cy-8)+'" width="'+(W-pl-pr)+'" height="16" rx="8" fill="var(--surface-2)"/>'+
+        '<rect x="'+pl+'" y="'+(cy-8)+'" width="'+wBar.toFixed(1)+'" height="16" rx="8" fill="'+(l.destaque?'var(--brand-fill)':'var(--serie)')+'" opacity="'+(l.destaque?'1':'0.68')+'"/>'+
+        '<text x="'+(W-4)+'" y="'+(cy+4)+'" text-anchor="end" font-size="11.5" font-weight="700" style="fill:var(--ink)">'+l.docs+' · '+(l.taxa!=null?pct(l.taxa):'—')+'</text>';
+    });
+    svgCmp+='</svg>';
+
     var resumoTxt=linhas.slice(0,3).map(function(l){
       return l.nome.split(' ')[0]+': '+l.docs+' docs ('+(l.taxa!=null?pct(l.taxa)+' erro':'sem base')+')';
     }).join(' · ');
@@ -342,7 +410,147 @@
       titulo:(fn?fn+' · ':'')+'Produção × taxa de erro ('+(m?nomeMes(m):'período selecionado')+')',
       badge:fn||'Equipe',
       texto:resumoTxt,
-      html:'<div class="perg-cmp">'+rowsHTML+'</div>'
+      html:'<div class="perg-chart">'+svgCmp+'</div><div class="perg-cmp">'+rowsHTML+'</div>'+avisoZero
+    };
+  }
+
+  // ——— Motor Dinâmico Universal sobre PN_FONTES ———
+  function pergFmtValor(v, un){
+    if (v==null||isNaN(v)) return '—';
+    if (un==='%') return numBR(v,1)+'%';
+    if (un==='d.u.') return numBR(v,1)+' d.u.';
+    if (un==='min') return numBR(v,2)+' min';
+    if (un==='h') return numBR(v,1)+' h';
+    return Math.round(v).toLocaleString('pt-BR');
+  }
+
+  function pergBarrasVertSVG(itens, un){
+    var W=640, H=200, pl=42, pr=14, pt=24, pb=30, n=itens.length;
+    var mx=Math.max(1,Math.max.apply(null,itens.map(function(x){ return x.v||0; })));
+    var iPeak=0; itens.forEach(function(x,i){ if (x.v>itens[iPeak].v) iPeak=i; });
+    var bw=Math.min(48,Math.max(14,(W-pl-pr)/Math.max(1,n)*0.62));
+    var y=function(v){ return pt+(H-pt-pb)*(1-v/mx); };
+    var svg='<svg class="vz-svg" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Gráfico dinâmico">';
+    [0,mx/2,mx].forEach(function(t){
+      svg+='<line x1="'+pl+'" x2="'+(W-pr)+'" y1="'+y(t).toFixed(1)+'" y2="'+y(t).toFixed(1)+'" stroke="var(--line)"/>'+
+        '<text x="'+(pl-6)+'" y="'+(y(t)+3.5).toFixed(1)+'" text-anchor="end" font-size="11" style="fill:var(--ink-3)">'+numBR(t,un==='%'||mx<10?1:0)+(un==='%'?'%':'')+'</text>';
+    });
+    itens.forEach(function(it,i){
+      var cx=pl+(W-pl-pr)*(i+0.5)/n, x0=cx-bw/2, hh=Math.max(2,y(0)-y(it.v)), pk=i===iPeak;
+      var lbl=it.nome.length>11?it.nome.slice(0,10)+'…':it.nome;
+      svg+='<rect x="'+x0.toFixed(1)+'" y="'+y(it.v).toFixed(1)+'" width="'+bw.toFixed(1)+'" height="'+hh.toFixed(1)+'" rx="6" style="fill:'+(pk?'var(--brand-fill)':'var(--serie)')+';opacity:'+(pk?'1':'0.68')+'" data-tip="'+esc('<b>'+esc(it.nome)+'</b><br>'+pergFmtValor(it.v,un)+(it.extra?'<br>'+it.extra:''))+'"/>'+
+        '<text x="'+cx.toFixed(1)+'" y="'+(y(it.v)-6).toFixed(1)+'" text-anchor="middle" font-size="11" font-weight="'+(pk?'700':'600')+'" style="fill:'+(pk?'var(--brand-fill)':'var(--ink-2)')+'">'+pergFmtValor(it.v,un)+'</text>'+
+        '<text x="'+cx.toFixed(1)+'" y="'+(H-8)+'" text-anchor="middle" font-size="11" style="fill:'+(pk?'var(--ink);font-weight:700':'var(--ink-3)')+'">'+esc(lbl)+'</text>';
+    });
+    return svg+'</svg>';
+  }
+
+  function pergExecDinamico(spec){
+    if (typeof PN_FONTES==='undefined'||typeof pnCampo!=='function'){
+      return {titulo:spec.titulo||'Consulta dinâmica', badge:'Indisponível', texto:'Catálogo de fontes não carregado.', html:''};
+    }
+    var fid=spec.fonte||'atos', F=PN_FONTES[fid];
+    if (!F) return {titulo:spec.titulo||'Consulta', badge:'Fonte inválida', texto:'Fonte desconhecida: '+fid, html:''};
+    var L=F.linhas().slice();
+    var m=spec.mes;
+    if (!m && spec.agrupar!=='mes' && state.periodo&&state.periodo!=='todos') m=state.periodo;
+    if (m && m!=='todos'){
+      var cmMes=pnCampo(fid,'mes');
+      if (cmMes) L=L.filter(function(r){ return cmMes.get(r)===m; });
+    }
+    var filtros=(spec.filtros||[]).slice();
+    if (fid==='cert'&&spec.campoMed==='noPrazo'&&!filtros.some(function(f){ return f.campo==='intim'; })){
+      filtros.push({campo:'intim', op:'igual', val:'Não'});
+    }
+    filtros.forEach(function(f){
+      var cm=pnCampo(fid,f.campo); if (!cm) return;
+      var qv=pergNorm(f.val), op=f.op||'contem';
+      L=L.filter(function(r){
+        var v=cm.get(r); if (v==null) return false;
+        var nv=pergNorm(v);
+        if (op==='igual') return nv===qv;
+        if (op==='diferente') return nv!==qv;
+        if (op==='maior') return Number(v)>Number(f.val);
+        if (op==='menor') return Number(v)<Number(f.val);
+        return nv.indexOf(qv)>=0;
+      });
+    });
+
+    if (!L.length){
+      return {titulo:spec.titulo||F.nome, badge:m&&m!=='todos'?nomeMes(m):'Sem registros', texto:'Nenhum registro encontrado para esse recorte na base '+F.nome+'.', html:'<div class="empty">Tente ampliar o Período do topo ou remover filtros.</div>'};
+    }
+
+    var agId=spec.agrupar||null, cmAg=agId?pnCampo(fid,agId):null;
+    var gruposMap={};
+    L.forEach(function(r){
+      var k=cmAg?cmAg.get(r):'Total';
+      if (k==null||k==='') return;
+      k=String(k);
+      (gruposMap[k]=gruposMap[k]||[]).push(r);
+    });
+
+    var med=spec.medida||'qtd', cmMed=spec.campoMed?pnCampo(fid,spec.campoMed):null;
+    var un=med==='pct'?'%':(med==='qtd'?'':(cmMed?cmMed.un:''));
+    var valPct=pergNorm(spec.valPct||'Sim');
+
+    var grupos=Object.keys(gruposMap).map(function(k){
+      var arr=gruposMap[k], v=null, extra=arr.length+' registros';
+      if (med==='qtd'){ v=arr.length; }
+      else if (med==='pct'&&cmMed){
+        var valid=arr.filter(function(x){ return cmMed.get(x)!=null; });
+        var hits=valid.filter(function(x){ return pergNorm(cmMed.get(x))===valPct; }).length;
+        v=valid.length?hits/valid.length*100:null;
+        extra=hits+' de '+valid.length+' ('+arr.length+' no recorte)';
+      } else if (cmMed){
+        var nums=arr.map(function(x){ return cmMed.get(x); }).filter(function(x){ return x!=null&&!isNaN(x); });
+        if (nums.length){
+          var st=est(nums);
+          v=med==='media'?st.media:med==='p90'?st.p90:med==='soma'?nums.reduce(function(a,b){ return a+b; },0):st.mediana;
+          extra=nums.length+' casos · média '+pergFmtValor(st.media,un)+' · P90 '+pergFmtValor(st.p90,un);
+        }
+      }
+      return {nome:k, n:arr.length, v:v, extra:extra, cor:'var(--serie)'};
+    }).filter(function(g){ return g.v!=null&&!isNaN(g.v); });
+
+    if (!grupos.length){
+      return {titulo:spec.titulo||F.nome, badge:'Sem medida', texto:'Os registros encontrados não possuem valores válidos para a métrica solicitada.', html:''};
+    }
+
+    var DOW_ORD=['Segunda','Terça','Quarta','Quinta','Sexta','Sábado','Domingo'];
+    if (agId==='dow') grupos.sort(function(a,b){ return (DOW_ORD.indexOf(a.nome)<0?99:DOW_ORD.indexOf(a.nome))-(DOW_ORD.indexOf(b.nome)<0?99:DOW_ORD.indexOf(b.nome)); });
+    else if (agId==='mes') grupos.sort(function(a,b){ return a.nome<b.nome?-1:a.nome>b.nome?1:0; });
+    else if (agId==='hora') grupos.sort(function(a,b){ return parseInt(a.nome,10)-parseInt(b.nome,10); });
+    else grupos.sort(function(a,b){ return b.v-a.v; });
+
+    var vis=grupos.slice(0,spec.limite||12);
+    var pk=vis.slice().sort(function(a,b){ return b.v-a.v; })[0];
+    var mn=vis.slice().sort(function(a,b){ return a.v-b.v; })[0];
+
+    var kpisHtml=vis.length<=4?'<div class="perg-kpis">'+vis.map(function(g){
+      return '<div class="perg-k"><span>'+esc(g.nome)+'</span><b class="num">'+esc(pergFmtValor(g.v,un))+' <small>('+g.n+')</small></b></div>';
+    }).join('')+'</div>':'';
+
+    var chartHtml='';
+    if (agId==='mes' && vis.length>=2 && typeof graficoLinha==='function'){
+      chartHtml='<div class="perg-chart">'+graficoLinha(vis.map(function(g){ return g.nome; }), vis.map(function(g){ return g.v; }), {titulo:spec.titulo||F.nome, un:un, zero:med==='qtd'})+'</div>';
+    } else if (spec.grafico==='rosca'&&med==='qtd'&&vis.length<=6&&typeof gRosca==='function'){
+      var CORES_D=['var(--serie)','var(--brand-fill)','var(--c2)','var(--c3)','var(--c4)','var(--c5)'];
+      chartHtml=gRosca(vis.map(function(g,i){ return {nome:g.nome, v:g.v, cor:CORES_D[i%CORES_D.length]}; }),{titulo:spec.titulo||F.nome});
+    } else if (agId==='dow'||agId==='hora'||vis.length<=8){
+      chartHtml='<div class="perg-chart">'+pergBarrasVertSVG(vis,un)+'</div>';
+    } else if (typeof gBarrasH==='function'){
+      vis.forEach(function(g,i){ g.cor=i===0?'var(--brand-fill)':'var(--serie)'; });
+      chartHtml=gBarrasH(vis,{un:un});
+    }
+
+    var textoOut='Base: '+L.length.toLocaleString('pt-BR')+' registros ('+F.nome+'). '+(vis.length>1?'Maior valor em '+pk.nome+': '+pergFmtValor(pk.v,un)+' ('+pk.n+' casos)'+(mn&&mn!==pk?' · Menor: '+mn.nome+' ('+pergFmtValor(mn.v,un)+')':''):pk.nome+': '+pergFmtValor(pk.v,un))+'.';
+    if (vis.some(function(g){ return g.n<10; })) textoOut+=' Grupos com menos de 10 casos devem ser lidos com cautela.';
+
+    return {
+      titulo:spec.titulo||F.nome,
+      badge:(m&&m!=='todos'?nomeMes(m):'Período')+' · '+L.length+' reg.',
+      texto:textoOut,
+      html:kpisHtml+chartHtml
     };
   }
 
@@ -568,7 +776,8 @@
       return {titulo:'Sugestão de feedback · '+info.nomeReal, badge:origem, texto:fb.resumo_executivo, html:pergFeedbackHTML(info, fb, origem), _fbInfo:info};
     }
     var out=null;
-    if (tipo==='volume_mes') out=pergExecVolumeMes(spec);
+    if (tipo==='dinamico') out=pergExecDinamico(spec);
+    else if (tipo==='volume_mes') out=pergExecVolumeMes(spec);
     else if (tipo==='comparar_pessoas') out=pergExecCompararPessoas(spec, mapa);
     else if (tipo==='ranking_erros') out=pergExecRankingErros(spec);
     else if (tipo==='ranking_naturezas') out=pergExecRankingNaturezas(spec);
@@ -602,6 +811,11 @@
       return finalizar(pergExecutarSpec(specLocal, anon.mapa, 'Motor local'));
     }
 
+    function comDiag(resObj, motivo){
+      if (motivo) resObj.diag='Fallback local: '+motivo;
+      return resObj;
+    }
+
     // Se for feedback, tenta gerar o texto final via Gemini com apenas o resumo numérico anonimizado
     if (specLocal.tipo==='feedback'){
       var info=pergDadosFeedback(specLocal.pessoa, specLocal.mes);
@@ -610,11 +824,11 @@
           finalizar({titulo:'Sugestão de feedback · '+info.nomeReal, badge:'IA · Gemini (anonimizado)', texto:r.data.resumo_executivo||'', html:pergFeedbackHTML(info, r.data, 'Gemini 0800 (LGPD)')});
         } else {
           var fbLoc=pergFeedbackLocal(info.resumo);
-          finalizar({titulo:'Sugestão de feedback · '+info.nomeReal, badge:'Motor local', texto:fbLoc.resumo_executivo, html:pergFeedbackHTML(info, fbLoc, 'Motor local')});
+          finalizar(comDiag({titulo:'Sugestão de feedback · '+info.nomeReal, badge:'Motor local', texto:fbLoc.resumo_executivo, html:pergFeedbackHTML(info, fbLoc, 'Motor local')}, r&&r.error?r.error:'resposta sem texto'));
         }
-      }).catch(function(){
+      }).catch(function(err){
         var fbLoc2=pergFeedbackLocal(info.resumo);
-        finalizar({titulo:'Sugestão de feedback · '+info.nomeReal, badge:'Motor local', texto:fbLoc2.resumo_executivo, html:pergFeedbackHTML(info, fbLoc2, 'Motor local')});
+        finalizar(comDiag({titulo:'Sugestão de feedback · '+info.nomeReal, badge:'Motor local', texto:fbLoc2.resumo_executivo, html:pergFeedbackHTML(info, fbLoc2, 'Motor local')}, err&&err.message?err.message:'sem conexão com a função'));
       });
       return;
     }
@@ -643,10 +857,10 @@
         if (sp.explicacao) resIA.texto=pergRestaurar(sp.explicacao, anon.mapa)+(resIA.texto?' — '+resIA.texto:'');
         finalizar(resIA);
       } else {
-        finalizar(pergExecutarSpec(specLocal, anon.mapa, 'Motor local'));
+        finalizar(comDiag(pergExecutarSpec(specLocal, anon.mapa, 'Motor local'), r&&r.error?r.error:'retorno inválido'));
       }
-    }).catch(function(){
-      finalizar(pergExecutarSpec(specLocal, anon.mapa, 'Motor local'));
+    }).catch(function(err){
+      finalizar(comDiag(pergExecutarSpec(specLocal, anon.mapa, 'Motor local'), err&&err.message?err.message:'sem conexão com a função'));
     });
   }
 
@@ -667,7 +881,7 @@
       corpo='<div class="perg-res"><div class="perg-res-h"><b>Consultando o painel…</b><span class="pill mute">LGPD: nomes anonimizados</span></div></div>';
     } else if (res){
       corpo='<div class="perg-res" id="pergRes">'+
-        '<div class="perg-res-h"><div><b>'+esc(res.titulo)+'</b> <span class="pill mute">'+esc(res.badge||'')+'</span></div><button type="button" class="btn sm" data-perg-fechar="1" aria-label="Fechar resposta">✕</button></div>'+
+        '<div class="perg-res-h"><div><b>'+esc(res.titulo)+'</b> <span class="pill mute"'+(res.diag?' title="'+esc(res.diag)+'"':'')+'>'+esc(res.badge||'')+'</span></div><button type="button" class="btn sm" data-perg-fechar="1" aria-label="Fechar resposta">✕</button></div>'+
         (res.texto?'<p class="perg-res-t">'+esc(res.texto)+'</p>':'')+
         (res.html||'')+
       '</div>';

@@ -3,8 +3,8 @@
  * Regras automáticas: (1) zero incentivo perverso (não redistribui 4+d); (2) só remaneja Análise para quem tem experiência comprovada na etapa Análise;
  * (3) Coringa da Minuta (Alton) absorve minutas recentes de analistas híbridos para liberar Análise; (4) Ordem de Ataque individual e PDF A4 pronto. */
 (function(global){
-  var FV_VER = '2.1.0';
-  if (typeof window !== 'undefined') (window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/filaviva.js']='2.1.0';
+  var FV_VER = '2.2.0';
+  if (typeof window !== 'undefined') (window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/filaviva.js']='2.2.0';
 
   var M = (typeof Motor !== 'undefined') ? Motor : (typeof require === 'function' ? require('../motor.js') : null);
   var SIMPLE_RX = /contrato - pmcmv|onr - contrato|requerimento averbacao|leilao negativo|baixa alienacao|estado civil/i;
