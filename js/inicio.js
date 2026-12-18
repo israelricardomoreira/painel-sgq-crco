@@ -1,15 +1,15 @@
 /* Painel SGQ · CRCO — js/inicio.js (0.12.0: o app.js foi dividido por página; tudo continua no mesmo escopo global, na ordem do index.html) */
-(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/inicio.js']='1.2.1';
+(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/inicio.js']='2.0.0';
   // 0.12.0: confere logo de saída se todos os arquivos do painel vieram da mesma entrega
-  var ARQUIVOS_APP=["js/nucleo.js", "js/prazos.js", "js/inconformidades.js", "js/relatorios.js", "js/kpis.js", "js/atendimento.js", "js/ficha.js", "js/configuracao.js", "js/tri7.js", "js/serventias.js", "js/dados.js", "js/graficos.js", "js/desempenho.js", "js/trabalho.js", "js/visao.js", "js/pessoas.js", "js/pendencias.js", "js/areapessoas.js", "js/folha.js", "js/gargalo.js", "js/visual.js", "js/certidoes.js", "js/importar.js", "js/saude.js", "js/equipe.js", "js/catalogo.js", "js/aprendizagem.js", "js/construtor.js", "js/vhl.js", "js/exportar.js", "js/filaviva.js", "js/navegacao.js", "js/inicio.js"];
-  try{ checarVersoes('1.2.1'); }catch(e){ var avv=document.getElementById('avisoVersao'); if (avv){ avv.hidden=false; avv.textContent='Faltam arquivos do painel ou eles são de versões diferentes. Suba de novo todos os arquivos da entrega e recarregue a página.'; } }
+  var ARQUIVOS_APP=["js/nucleo.js", "js/prazos.js", "js/inconformidades.js", "js/relatorios.js", "js/kpis.js", "js/atendimento.js", "js/ficha.js", "js/configuracao.js", "js/tri7.js", "js/serventias.js", "js/dados.js", "js/graficos.js", "js/desempenho.js", "js/trabalho.js", "js/visao.js", "js/pessoas.js", "js/pendencias.js", "js/areapessoas.js", "js/folha.js", "js/gargalo.js", "js/visual.js", "js/certidoes.js", "js/importar.js", "js/saude.js", "js/equipe.js", "js/catalogo.js", "js/aprendizagem.js", "js/construtor.js", "js/vhl.js", "js/exportar.js", "js/filaviva.js", "js/salavisual.js", "js/navegacao.js", "js/inicio.js"];
+  try{ checarVersoes('2.0.0'); }catch(e){ var avv=document.getElementById('avisoVersao'); if (avv){ avv.hidden=false; avv.textContent='Faltam arquivos do painel ou eles são de versões diferentes. Suba de novo todos os arquivos da entrega e recarregue a página.'; } }
   var $=function(id){ return document.getElementById(id); };
   var TEMAS={auto:['◐ Auto','Tema: automático (segue o computador)'],claro:['☀ Claro','Tema: claro'],escuro:['☾ Escuro','Tema: escuro']};
   var temaAtual=temaAplicar(prefLer('crco-tema')||'auto');
   if (prefLer('crco-menu')==='recolhido') menuRecolher(true);
   temaAplicar(temaAtual);
   var state={ docs:{}, extras:[], arquivos:{prazo:[],etapa:[],demanda:[],inconf:[],tri7:[],andam:[]}, nomes:{prazo:[],etapa:[],demanda:[],inconf:[],tri7:[],andam:[]}, andam:{}, andIdx:null, usr:{}, usrAuto:{}, resAnd:null, serv:{}, impFeito:{}, prazosServ:{}, sv:'RI', svSub:{}, srvNat:null, kpiCat:null, lancEdit:false,
-    resultado:null, periodo:'todos', aba:'geral', natSel:null, sortNat:{k:'total',d:-1}, filtroFora:false, busca:'', natBusca:'', natTodas:false, just:{}, aval:{}, filtroEx:'pend', avDraft:{}, buscaEx:'', inconf:{}, incCat:{}, eqOcl:{}, eqMin:10, apr:{}, pn:{}, pnSel:null, pnEd:null, pnFC:{}, incSetor:'ri' /* 0.13.0: o setor segue a Serventia do topo (RI = só RI; Todas = todas) */, incFiltroCat:null, incFiltroPessoa:null, cert:{}, cfg:{expIni:8, expFim:17, intim:null}, relSel:'__geral', feedback:{}, kp:{}, k9:{}, lancMes:null, lancTodos:false, atPessoa:null, logs:{}, logCache:{}, protSel:null, protTxt:'', senhas:{}, trab:{}, trabVer:0, desVis:null, atMes:'todos', atMet:'esp', atTodosDias:false };
+    resultado:null, periodo:'todos', aba:'geral', svMet:'k1', svModo:'meses', svPresent:false, natSel:null, sortNat:{k:'total',d:-1}, filtroFora:false, busca:'', natBusca:'', natTodas:false, just:{}, aval:{}, filtroEx:'pend', avDraft:{}, buscaEx:'', inconf:{}, incCat:{}, eqOcl:{}, eqMin:10, apr:{}, pn:{}, pnSel:null, pnEd:null, pnFC:{}, incSetor:'ri' /* 0.13.0: o setor segue a Serventia do topo (RI = só RI; Todas = todas) */, incFiltroCat:null, incFiltroPessoa:null, cert:{}, cfg:{expIni:8, expFim:17, intim:null}, relSel:'__geral', feedback:{}, kp:{}, k9:{}, lancMes:null, lancTodos:false, atPessoa:null, logs:{}, logCache:{}, protSel:null, protTxt:'', senhas:{}, trab:{}, trabVer:0, desVis:null, atMes:'todos', atMet:'esp', atTodosDias:false };
   var db=null, dbPronto=false, podeEscrever=true;
 
   var MOTIVOS={C:'Cancelado (status)',P:'Cancelamento de Protocolo',O:'ONR – recibo de cancelamento',D:'ONR – nota de devolução, sem registro',A:'Re-análise sem registro (caducou)',F:'Ofício de Cancelamento',X:'Devolução do depósito prévio',T:'Cancelado no Tri7 (desistência ou impossibilidade)'};
@@ -171,7 +171,7 @@
   var KPIS_PADRAO=null;
 
   // ——— versão, dados brutos, recálculo, backup e memória de cálculo (site no GitHub + Supabase)
-  var APP_VERSAO='1.2.1';
+  var APP_VERSAO='2.0.0';
   // 0.11.0: a biblioteca de planilhas (≈310 KB) só é baixada quando precisa — importar, recalcular ou baixar a memória de cálculo
   var XLSX_URL='xlsx.full.min.js?v=0.20.3', XLSX_SRI='sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT', xlsxProm=null;
   var BRUTO_COLS={prazo:['tipo de documento','codigo','natureza','ingresso','finalizacao','prazo','tempo'], etapa:['codigo','data execucao','etapa','responsavel','prazo'], demanda:['codigo','status']};
@@ -390,7 +390,7 @@
   });
   var PG_VIS={k1:1,at:1,cer:1,nao:1,nat:1};
   state.pgVis=pgVisLer(); // 1.10.4: a chave de dentro da página saiu; o estado aparece no botão do topo
-  var TITULOS={gar:'Capacidade e gargalo',fv:'Fila viva · Remanejamento',pfi:'Ficha da pessoa',pcm:'Comparar pessoas',pmt:'Matriz de funções',pcs:'Caso de retenção',pcf:'Conferência das fontes',fot:'Fotografias para reunião',pend:'Minhas pendências',pes:'Nomes das pessoas',des:'Desempenho',vis:'Gráficos',geral:'Painel geral',nat:'Prazos por natureza',eta:'Prazos por etapa',fp:'Justificar fora do prazo',ex:'Exigências',nao:'Cancelados e especiais',k1:'Inconformidades',imp:'Importar dados',cer:'Certidões',at:'Atendimento',rel:'Desempenho · por pessoa',tri:'Desempenho · quem fez no Tri7',lanc:'Lançar KPIs no ANOREG+',met:'Como é calculado',cfg:'Configuração do painel',sau:'Saúde dos dados',eqp:'Desempenho · funções',apr:'Aprendizagem · eficácia da capacitação',pn:'Meus painéis'};
+  var TITULOS={sala:'Sala Visual',gar:'Capacidade e gargalo',fv:'Fila viva · Remanejamento',pfi:'Ficha da pessoa',pcm:'Comparar pessoas',pmt:'Matriz de funções',pcs:'Caso de retenção',pcf:'Conferência das fontes',fot:'Fotografias para reunião',pend:'Minhas pendências',pes:'Nomes das pessoas',des:'Desempenho',vis:'Gráficos',geral:'Painel geral',nat:'Prazos por natureza',eta:'Prazos por etapa',fp:'Justificar fora do prazo',ex:'Exigências',nao:'Cancelados e especiais',k1:'Inconformidades',imp:'Importar dados',cer:'Certidões',at:'Atendimento',rel:'Desempenho · por pessoa',tri:'Desempenho · quem fez no Tri7',lanc:'Lançar KPIs no ANOREG+',met:'Como é calculado',cfg:'Configuração do painel',sau:'Saúde dos dados',eqp:'Desempenho · funções',apr:'Aprendizagem · eficácia da capacitação',pn:'Meus painéis'};
   document.addEventListener('change',function(e){
     var t=e.target; if (avRascunho(t)) return;
     if (t.closest && t.closest('#tabApr') && aprMudou(t)) return;
