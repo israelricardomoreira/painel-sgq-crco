@@ -41,10 +41,19 @@ language sql stable security definer set search_path = public as $$
   select papel from public.perfis where user_id = auth.uid()
 $$;
 
--- Exige verificação em duas etapas (código do autenticador) na sessão
+-- Exige verificação em duas etapas (código do autenticador) na sessão por senha,
+-- ou login autenticado via provedor OAuth (Google) com perfil autorizado em public.perfis
 create or replace function public.mfa_ok() returns boolean
 language sql stable as $$
-  select coalesce((auth.jwt() ->> 'aal') = 'aal2', false)
+  select coalesce(
+    (auth.jwt() ->> 'aal') = 'aal2'
+    or exists (
+      select 1
+      from jsonb_array_elements(coalesce(auth.jwt() -> 'amr', '[]'::jsonb)) elem
+      where elem ->> 'method' = 'oauth'
+    ),
+    false
+  )
 $$;
 
 -- Carimbo de quem/quando em toda gravação + linha de auditoria

@@ -23,11 +23,19 @@
   function tela(html){ var t=$('nuvemLogin'); t.innerHTML='<div class="nl-card"><div class="nl-marca"><div class="mark">RI</div><div><b>Painel SGQ · CRCO</b><small>Acesso restrito</small></div></div>'+html+'</div>'; t.hidden=false; var f=t.querySelector('input'); if (f) f.focus(); }
   function msg(t,erro){ var m=$('nlMsg'); if (m){ m.textContent=t||''; m.className='nl-msg'+(erro?' erro':''); } }
   function telaSenha(aviso){
-    tela('<form id="nlForm" autocomplete="on"><label>E-mail<input type="email" id="nlEmail" autocomplete="username" required></label>'+
+    tela('<button type="button" class="btn nl-google" id="nlGoogle"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"/><path fill="#34A853" d="M12 24c3.3 0 6.08-1.09 8.1-2.96l-3.88-3.05c-1.09.73-2.48 1.16-4.22 1.16-3.24 0-5.99-2.19-6.97-5.13H1.03v3.14C3.05 21.18 7.21 24 12 24Z"/><path fill="#FBBC05" d="M5.03 14.02c-.25-.73-.39-1.51-.39-2.32s.14-1.59.39-2.32V6.24H1.03C.37 7.55 0 9.03 0 11.7s.37 4.15 1.03 5.46l4-3.14Z"/><path fill="#EA4335" d="M12 4.62c1.8 0 3.41.62 4.68 1.83l3.51-3.51C18.07 1.19 15.3 0 12 0 7.21 0 3.05 2.82 1.03 6.24l4 3.14C6.01 6.44 8.76 4.62 12 4.62Z"/></svg><span>Entrar com o Google</span></button>'+
+      '<div class="nl-sep"><span>ou com e-mail e senha</span></div>'+
+      '<form id="nlForm" autocomplete="on"><label>E-mail<input type="email" id="nlEmail" autocomplete="username" required></label>'+
       '<label>Senha<input type="password" id="nlSenha" autocomplete="current-password" required></label>'+
       '<button class="btn primary" type="submit">Entrar</button><p id="nlMsg" class="nl-msg"></p></form>'+
       '<p class="nl-rod">Esqueceu a senha? Peça ao administrador para redefinir no Supabase.</p>');
     if (aviso) msg(aviso,true);
+    $('nlGoogle').addEventListener('click',function(){
+      msg('Abrindo login do Google…');
+      sb.auth.signInWithOAuth({provider:'google', options:{redirectTo:window.location.origin+window.location.pathname}}).then(function(r){
+        if (r.error) msg('Não consegui iniciar o login com o Google: '+r.error.message, true);
+      });
+    });
     $('nlForm').addEventListener('submit',function(e){ e.preventDefault(); msg('Entrando…');
       sb.auth.signInWithPassword({email:$('nlEmail').value.trim(), password:$('nlSenha').value}).then(function(r){
         if (r.error){ msg('E-mail ou senha incorretos.',true); return; } usuario=r.data.user; etapaMFA(); }); });
@@ -41,7 +49,8 @@
   function etapaMFA(){
     sb.auth.mfa.getAuthenticatorAssuranceLevel().then(function(r){
       if (r.error){ telaSenha('Não consegui verificar o login. Tente de novo.'); return; }
-      if (r.data.currentLevel==='aal2') return carregar();
+      var amr=(r.data&&r.data.currentAuthenticationMethods)||[], viaOAuth=amr.some(function(x){ return x&&x.method==='oauth'; });
+      if (r.data.currentLevel==='aal2' || viaOAuth) return carregar();
       return sb.auth.mfa.listFactors().then(function(f){
         var todos=(f.data&&f.data.all)||[], ok=todos.filter(function(x){ return x.factor_type==='totp' && x.status==='verified'; });
         if (ok.length){
@@ -124,7 +133,7 @@
 
   window.claude={ use:function(nome){ return pronto.then(function(){ return nome==='db'?dbApi:nome==='user'?userApi:nome==='downloads'?dlApi:null; }); } };
   // funções extras: backup, restauração e dados brutos
-  window.NUVEM_VERSAO='1.2.0'; // 0.11.0: conferida pelo app.js para avisar arquivos de versões diferentes
+  window.NUVEM_VERSAO='1.2.1'; // 0.11.0: conferida pelo app.js para avisar arquivos de versões diferentes
   window.nuvem={
     papel:function(){ return perfil&&perfil.papel; },
     nome:function(){ return (perfil&&perfil.nome)||(usuario&&usuario.email)||''; },
@@ -156,6 +165,12 @@
     try{ Object.keys(localStorage).forEach(function(k){ if (k.indexOf('crco-painel-sessao')===0) localStorage.removeItem(k); }); }catch(e){}
     var guarda=null; try{ guarda=window.sessionStorage; }catch(e){}
     sb=window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey, {auth:{persistSession:!!guarda, storage:guarda||undefined, autoRefreshToken:true, storageKey:'crco-painel-sessao'}});
-    sb.auth.getSession().then(function(r){ if (r.data && r.data.session){ usuario=r.data.session.user; etapaMFA(); } else telaSenha(); });
+    var oauthErr='';
+    try{
+      var qs=(location.search?location.search.slice(1):'')+(location.hash?'&'+location.hash.slice(1):'');
+      var mErr=qs.match(/(?:^|&)error_description=([^&]+)/);
+      if (mErr) oauthErr=decodeURIComponent(mErr[1].replace(/\+/g,' '));
+    }catch(e){}
+    sb.auth.getSession().then(function(r){ if (r.data && r.data.session){ usuario=r.data.session.user; etapaMFA(); } else telaSenha(oauthErr?'Não foi possível entrar com o Google: '+oauthErr:''); });
   });
 })();
