@@ -1,5 +1,5 @@
 /* Painel SGQ · CRCO — js/visual.js (0.12.0: o app.js foi dividido por página; tudo continua no mesmo escopo global, na ordem do index.html) */
-(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/visual.js']='0.40.1';
+(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/visual.js']='0.41.0';
   // ═════════ modo visual: o painel em gráficos (segue Serventia e Período do topo) ═════════
   function renderVis(){
     var el=$('tabVis'); if (!el) return; var modo=svModo(), ms=mesesGraficos(), cards=[];
@@ -90,8 +90,11 @@
     cards.push(vzCard('Interno × externo',per+' · externo = o erro saiu do cartório',gRosca([{nome:'Interno',v:I.length,cor:'var(--c1)',go:goLista('Inconformidades internas','inc',I)},{nome:'Externo',v:E.length,cor:'var(--c2)',go:goLista('Inconformidades externas','inc',E)}],{titulo:'Interno × externo',sub:'registros'})));
     var ms=Object.keys(state.inconf).sort().slice(-12), porM=ms.map(function(m){ return (state.inconf[m]||[]).filter(filtro); });
     cards.push(vzCard('Registros por mês','todos os meses importados · clique no mês para ver só ele',gLinhas(ms,[{nome:'Registros',cor:'var(--c1)',v:porM.map(function(x){ return x.length; }),extra:porM.map(function(x){ return x.filter(function(r){ return grupoDe(r)==='E'; }).length+' externos'; })}],{titulo:'Registros por mês',zero:true,area:true,irMes:'k1'}),'vz-wide'));
-    if (A==='RI'){ var msR=Object.keys(state.docs).sort().slice(-12), kv=msR.map(function(m){ return kpi1Mes(state.docs[m].atos,todos); });
-      cards.push(vzCard('KPI-01 · atos com inconformidade','% dos atos RI registrados no mês',gLinhas(msR,[{nome:'KPI-01',cor:'var(--c2)',v:kv.map(function(q){ return q.k; }),extra:kv.map(function(q){ return q.c+' de '+q.n+' atos'; })}],{titulo:'KPI-01',un:'%',zero:true,ref:[{v:metaDe('KPI-01',16.5),nome:'meta'}],irMes:'k1'}),'vz-wide')); }
+    if (A==='RI'){ var msR=Object.keys(state.docs).sort().slice(-12), kv=msR.map(function(m){ return kpi1Mes(state.docs[m].atos,todos); }), cep=kpi1BandaP(kv,msR), ultF=-1;
+      for (var ii=msR.length-1;ii>=0;ii--){ if (kv[ii]&&kv[ii].n&&!(typeof mesParcial==='function'&&mesParcial(msR[ii]))){ ultF=ii; break; } }
+      var sUlt=cep&&ultF>=0?cep.sinal[ultF]:null;
+      var subK1=sUlt==='alta'?'Último mês fechado acima da faixa normal (mudança real · p-chart ±3σ)':sUlt==='baixa'?'Último mês fechado abaixo da faixa normal (melhora real · p-chart ±3σ)':sUlt==='pequena'?'Último mês fechado com amostra pequena (n < 20)':sUlt==='normal'?'Último mês fechado dentro da oscilação normal (p-chart ±3σ)':'% dos atos RI registrados no mês';
+      cards.push(vzCard('KPI-01 · atos com inconformidade',subK1,gLinhas(msR,[{nome:'KPI-01',cor:'var(--c2)',v:kv.map(function(q){ return q.k; }),alerta:cep?cep.sinal.map(function(s){ return s==='alta'; }):null,extra:kv.map(function(q,i){ return q.c+' de '+q.n+' atos'+(q.u!=null?' · '+numBR(q.u,1)+' erros/100 atos':'')+(cep&&cep.sinal[i]?' · '+kpi1SinalTxt(cep.sinal[i]):''); })}],{titulo:'KPI-01',un:'%',zero:true,banda:cep?{lo:cep.lo,hi:cep.hi}:null,ref:[{v:metaDe('KPI-01',16.5),nome:'meta'}],irMes:'k1'}),'vz-wide')); }
     // pessoa × tipo
     var pes={}; recs.forEach(function(r){ if (r.r) (pes[r.r]=pes[r.r]||[]).push(r); });
     var pk=Object.keys(pes).sort(function(a,b){ return pes[b].length-pes[a].length; }).slice(0,15), ck=cats.slice(0,8);
