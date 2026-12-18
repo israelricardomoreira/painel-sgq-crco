@@ -1,5 +1,5 @@
 /* Painel SGQ · CRCO — js/inconformidades.js (0.12.0: o app.js foi dividido por página; tudo continua no mesmo escopo global, na ordem do index.html) */
-(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/inconformidades.js']='0.40.1';
+(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/inconformidades.js']='0.41.0';
   var INC_PASSO=50;
   function incRecs(){ var out=[]; Object.keys(state.inconf).sort().forEach(function(m){ if (state.periodo==='todos'||state.periodo===m) out=out.concat(state.inconf[m]); }); return out; }
   function incTodos(){ var out=[]; Object.keys(state.inconf).forEach(function(m){ out=out.concat(state.inconf[m]); }); return out; }
@@ -10,11 +10,40 @@
   // inconformidades INTERNAS ÷ documentos distintos que a pessoa trabalhou no VHL, só nos meses com produção carregada; mínimo MIN_PROD documentos.
   var TAXA_DEF='inconformidades internas ÷ documentos que a pessoa trabalhou no VHL (só meses com produção carregada; mínimo 30 documentos)';
   function incConta(r){ return grupoDe(r)==='I' && !!state.docs[String(r.d||'').slice(0,7)]; }
+  var K1_MIN_AMOSTRA=20;
   function kpi1Mes(atos, todos){
-    var nc={}, ext={}; todos.forEach(function(r){ if (r.t==='RI'){ nc[r.c]=1; if (grupoDe(r)==='E') ext[r.c]=1; } });
+    var nc={}, ext={}, cnt={}; todos.forEach(function(r){ if (r.t==='RI'){ nc[r.c]=1; cnt[r.c]=(cnt[r.c]||0)+1; if (grupoDe(r)==='E') ext[r.c]=1; } });
     var R=atos.filter(function(a){return a.cat==='R';});
-    var c=R.filter(function(a){return nc[a.c];}).length, e=R.filter(function(a){return ext[a.c];}).length;
-    return {n:R.length, c:c, e:e, k:R.length?c/R.length*100:null, ke:R.length?e/R.length*100:null, S:nc, X:ext};
+    var c=0, e=0, reg=0;
+    R.forEach(function(a){ if (nc[a.c]){ c++; reg+=cnt[a.c]||0; } if (ext[a.c]) e++; });
+    return {n:R.length, c:c, e:e, reg:reg, k:R.length?c/R.length*100:null, ke:R.length?e/R.length*100:null, u:R.length?reg/R.length*100:null, S:nc, X:ext};
+  }
+  function kpi1BandaP(kv, meses){
+    var base=[], i, q, sumC=0, sumN=0;
+    for (i=0;i<kv.length;i++){ q=kv[i]; if (q&&q.n>=K1_MIN_AMOSTRA&&!(meses&&typeof mesParcial==='function'&&mesParcial(meses[i]))) base.push(q); }
+    if (base.length<2){ base=[]; for (i=0;i<kv.length;i++){ q=kv[i]; if (q&&q.n>0) base.push(q); } }
+    base.forEach(function(x){ sumC+=x.c; sumN+=x.n; });
+    if (base.length<3||sumN<=0) return null;
+    var pbar=sumC/sumN, lo=[], hi=[], z=[], sinal=[];
+    for (i=0;i<kv.length;i++){
+      q=kv[i];
+      if (!q||!q.n){ lo.push(null); hi.push(null); z.push(null); sinal.push(null); continue; }
+      var se=Math.sqrt(pbar*(1-pbar)/q.n), l=Math.max(0,(pbar-3*se)*100), h=Math.min(100,(pbar+3*se)*100);
+      lo.push(l); hi.push(h);
+      z.push(se>0?(q.k/100-pbar)/se:0);
+      sinal.push(q.n<K1_MIN_AMOSTRA?'pequena':q.k>h?'alta':q.k<l?'baixa':'normal');
+    }
+    return {pbar:pbar*100, lo:lo, hi:hi, z:z, sinal:sinal};
+  }
+  function kpi1SinalPill(sinal){
+    if (sinal==='alta') return '<span class="pill crit">mudança real ↑</span>';
+    if (sinal==='baixa') return '<span class="pill good">melhora real ↓</span>';
+    if (sinal==='pequena') return '<span class="pill warn">amostra pequena</span>';
+    if (sinal==='normal') return '<span class="pill mute">oscilação normal</span>';
+    return '—';
+  }
+  function kpi1SinalTxt(sinal){
+    return sinal==='alta'?'mudança real ↑':sinal==='baixa'?'melhora real ↓':sinal==='pequena'?'amostra pequena':sinal==='normal'?'oscilação normal':'';
   }
   function producaoPeriodo(det){ var p={}, e={}; Object.keys(state.docs).forEach(function(m){ if (state.periodo!=='todos'&&state.periodo!==m) return; var pr=(state.docs[m].raw||{}).producao||{}; Object.keys(pr).forEach(function(k){ var v=pr[k], n=typeof v==='number'?v:v.d; p[k]=(p[k]||0)+n; if (v&&v.e){ var E=e[k]=e[k]||{}; Object.keys(v.e).forEach(function(x){ E[x]=(E[x]||0)+v.e[x]; }); } }); }); return det?{docs:p,etapas:e}:p; }
   function renderK1(atos){
@@ -33,15 +62,17 @@
         msA.map(function(m){ var dm=selDocsMes(m), c=dm.filter(function(d){ return IC[String(d.c).toUpperCase()]; }).length, rg=(state.inconf[m]||[]).filter(incOk).length; return '<tr><td>'+nomeMes(m)+'</td><td>'+dm.length+'</td><td>'+c+'</td><td><b>'+(dm.length?pct(c/dm.length*100):'—')+'</b></td><td class="mut">'+rg+'</td></tr>'; }).join('')+'</tbody></table></div>'; }
     else { var h='<div class="sec-h"><span class="note">KPI-01 = % dos atos RI registrados no período que tiveram ao menos 1 inconformidade, ligada ao ato pelo código (independe da data do registro da inconformidade).</span></div>';
     h+='<div class="kpis" style="margin-bottom:14px">'+
-      kpi('KPI-01 · atos com inconformidade',pct(k.k),k.c+' de '+k.n+' registrados','hero',{go:goLista('KPI-01 · registrados com inconformidade','atos',atos.filter(function(a){ return a.cat==='R'&&k.S[a.c]; })), f:kConta('atos registrados com pelo menos 1 inconformidade (interna ou externa) ÷ atos registrados',k.c+' ÷ '+k.n,k.k!=null?pct(k.k):null,'PAINEL-04 Consulta de inconformidades do VHL'+' × Produção por Etapa do VHL','Ligada pelo código do protocolo, qualquer que seja a data do registro da inconformidade. Um ato com 3 conta 1 vez.')})+
+      kpi('KPI-01 · atos com inconformidade',pct(k.k),k.c+' de '+k.n+' registrados'+(k.n>0&&k.n<K1_MIN_AMOSTRA?' · amostra pequena (n < 20)':''),'hero',{go:goLista('KPI-01 · registrados com inconformidade','atos',atos.filter(function(a){ return a.cat==='R'&&k.S[a.c]; })), f:kConta('atos registrados com pelo menos 1 inconformidade (interna ou externa) ÷ atos registrados',k.c+' ÷ '+k.n,k.k!=null?pct(k.k):null,'PAINEL-04 Consulta de inconformidades do VHL'+' × Produção por Etapa do VHL','Ligada pelo código do protocolo, qualquer que seja a data do registro da inconformidade. Um ato com 3 conta 1 vez.')})+
       kpi('KPI-01 complementar · erro externo',pct(k.ke),k.e+' atos · erro que saiu do cartório','',{go:goLista('KPI-01 complementar · erro externo','atos',atos.filter(function(a){ return a.cat==='R'&&k.X[a.c]; })), f:kConta('atos registrados com inconformidade externa ÷ atos registrados',k.e+' ÷ '+k.n,k.ke!=null?pct(k.ke):null,'PAINEL-04 Consulta de inconformidades do VHL')})+
+      kpi('Taxa u · erros por 100 atos',k.u!=null?numBR(k.u,1):'—',k.n?k.reg+' erros em '+k.n+' atos'+(k.c?' · '+numBR(k.reg/k.c,2)+' por ato afetado':''):'sem atos registrados','',{go:goLista('KPI-01 · registrados com inconformidade','atos',atos.filter(function(a){ return a.cat==='R'&&k.S[a.c]; })), f:kConta('total de registros de inconformidade ligados a atos RI registrados ÷ atos RI registrados × 100',k.reg+' ÷ '+k.n+' × 100',k.u!=null?numBR(k.u,1):null,'PAINEL-04 Consulta de inconformidades do VHL × Produção por Etapa do VHL','Faz a ponte entre o KPI-01 (conta atos afetados) e a visão do VHL (conta cada erro registrado).')})+
       kpi('Inconformidades registradas',String(recs.length),(recs.length-ext)+' internas · '+ext+' externas','',{go:goLista('Inconformidades registradas','inc',recs), f:kConta('registros de inconformidade com data no período',null,null,'PAINEL-04 Consulta de inconformidades do VHL','Este é o número de registros, não de atos: o KPI-01 conta atos.')})+'</div>';
     // tabela mensal (RI)
     var meses=Object.keys(state.docs).sort();
     if (meses.length){
-      h+='<div class="sub-h">Mês a mês</div><div class="tbl-wrap"><table style="max-width:760px"><thead><tr><th>Mês</th><th>Registrados</th><th>Com inconformidade</th><th>KPI-01</th><th>Erro externo</th></tr></thead><tbody>'+
-      meses.map(function(m){ var d=state.docs[m], q=kpi1Mes(d.atos,todos);
-        return '<tr><td>'+nomeMes(m)+'</td><td>'+q.n+'</td><td>'+q.c+'</td><td><b>'+pct(q.k)+'</b></td><td>'+pct(q.ke)+'</td></tr>'; }).join('')+'</tbody></table></div>';
+      var kv=meses.map(function(m){ return kpi1Mes(state.docs[m].atos,todos); }), cep=kpi1BandaP(kv,meses);
+      h+='<div class="sub-h">Mês a mês</div><div class="tbl-wrap"><table style="max-width:920px"><thead><tr><th>Mês</th><th>Registrados</th><th>Com inconformidade</th><th>KPI-01</th><th>Erro externo</th><th>Erros / 100 atos</th><th>Sinal (p-chart)</th></tr></thead><tbody>'+
+      meses.map(function(m,i){ var q=kv[i];
+        return '<tr><td>'+nomeMes(m)+'</td><td>'+q.n+'</td><td>'+q.c+'</td><td><b>'+pct(q.k)+'</b></td><td>'+pct(q.ke)+'</td><td>'+(q.u!=null?numBR(q.u,1):'—')+'</td><td>'+(cep?kpi1SinalPill(cep.sinal[i]):(q.n>0&&q.n<K1_MIN_AMOSTRA?kpi1SinalPill('pequena'):'—'))+'</td></tr>'; }).join('')+'</tbody></table></div>';
     } }
     // filtros
     h+='<div class="search" style="margin-top:16px">'+''+

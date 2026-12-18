@@ -1,5 +1,5 @@
 /* Painel SGQ · CRCO — js/graficos.js (0.12.0: o app.js foi dividido por página; tudo continua no mesmo escopo global, na ordem do index.html) */
-(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/graficos.js']='0.40.1';
+(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/graficos.js']='0.41.0';
   function mesesGraficos(){
     var s={}; [state.docs,state.cert,state.senhas,state.k9,state.inconf,state.serv].forEach(function(o){ Object.keys(o||{}).forEach(function(m){ if (/^\d{4}-\d{2}$/.test(m)) s[m]=1; }); });
     Object.keys(HIST_SEMENTE).forEach(function(m){ s[m]=1; }); Object.keys(state.kp).forEach(function(m){ if (state.kp[m]&&state.kp[m].hist) s[m]=1; });
@@ -16,10 +16,14 @@
     var W=320, H=156, pl=34, pr=14, pt=22, pb=24, n=ms.length, val=vals.filter(function(v){return v!=null&&!isNaN(v);});
     if (!val.length) return '<div class="gm-vazio">Sem dados no período</div>';
     var lo=Math.min.apply(null,val), hi=Math.max.apply(null,val); if (o.meta!=null){ lo=Math.min(lo,o.meta); hi=Math.max(hi,o.meta); }
+    if (o.banda){ (o.banda.lo||[]).forEach(function(v){ if (v!=null&&!isNaN(v)) lo=Math.min(lo,v); }); (o.banda.hi||[]).forEach(function(v){ if (v!=null&&!isNaN(v)) hi=Math.max(hi,v); }); }
     if (o.zero) lo=Math.min(0,lo); var pad=(hi-lo)*0.15||Math.max(1,Math.abs(hi)*0.05); lo=o.zero?lo:lo-pad; hi=hi+pad; if (o.un==='%'){ lo=Math.max(0,lo); hi=Math.min(100,hi); if (hi<=lo) hi=lo+1; }
     var x=function(i){ return n<2?(pl+W-pr)/2:pl+(W-pl-pr)*i/(n-1); }, y=function(v){ return pt+(H-pt-pb)*(1-(v-lo)/(hi-lo)); };
     var s='<svg viewBox="0 0 '+W+' '+H+'" class="gm-svg" role="img" aria-label="'+esc(o.titulo)+' por mês">';
     [lo,(lo+hi)/2,hi].forEach(function(t){ s+='<line x1="'+pl+'" x2="'+(W-pr)+'" y1="'+y(t)+'" y2="'+y(t)+'" stroke="var(--line)" stroke-width="1"/><text x="'+(pl-5)+'" y="'+(y(t)+3.5)+'" text-anchor="end" font-size="11" style="fill:var(--ink-3)">'+numBR(t,(hi-lo)<6?1:0)+'</text>'; });
+    if (o.banda){ var up='', dn=''; (o.banda.hi||[]).forEach(function(v,i){ if (v==null||isNaN(v)) return; up+=(up?' L':'M')+x(i).toFixed(1)+','+y(v).toFixed(1); });
+      for (var bj=n-1;bj>=0;bj--){ var v2=(o.banda.lo||[])[bj]; if (v2==null||isNaN(v2)) continue; dn+=' L'+x(bj).toFixed(1)+','+y(v2).toFixed(1); }
+      if (up&&dn) s+='<path d="'+up+dn+' Z" style="fill:var(--ink-3);opacity:.13" pointer-events="none"/>'; }
     if (o.meta!=null) s+='<line x1="'+pl+'" x2="'+(W-pr)+'" y1="'+y(o.meta)+'" y2="'+y(o.meta)+'" stroke="var(--ink-3)" stroke-width="1" stroke-dasharray="4 3"/><text x="'+(W-pr)+'" y="'+(y(o.meta)-4)+'" text-anchor="end" font-size="11" style="fill:var(--ink-2)">meta '+fmtG(o.meta,o.un)+'</text>';
     var d='', ult=-1; vals.forEach(function(v,i){ if (v==null||isNaN(v)) return; d+=(d?' L':'M')+x(i).toFixed(1)+','+y(v).toFixed(1); ult=i; });
     s+='<path d="'+d+'" fill="none" stroke="var(--serie)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>'; // 0.12.0: um estilo só para todos os gráficos de linha
@@ -28,7 +32,7 @@
       s+=PC[i]?'<circle cx="'+x(i)+'" cy="'+y(v)+'" r="'+(i===ult?4.5:3.5)+'" fill="var(--surface)" stroke="'+(fora?'var(--crit)':'var(--serie)')+'" stroke-width="2"/>':'<circle cx="'+x(i)+'" cy="'+y(v)+'" r="'+(i===ult?4.5:3.5)+'" fill="'+(fora?'var(--crit)':'var(--serie)')+'" stroke="var(--surface)" stroke-width="2"/>'; });
     var passo=o.passo||(n>8?2:1);
     ms.forEach(function(m,i){ var lbl=o.lbl?o.lbl(m,i):MES_AB[+m.slice(5)-1]; if ((n-1-i)%passo===0) s+='<text x="'+x(i)+'" y="'+(H-7)+'" text-anchor="middle" font-size="11" style="fill:var(--ink-3)">'+lbl+'</text>';
-      var v=vals[i], w=n<2?W:(W-pl-pr)/(n-1); s+=hitRect(x(i)-w/2,0,w,H,'<b>'+(o.tit?o.tit(m,i):compLabel(m))+'</b><br>'+o.titulo+': '+fmtG(v,o.un)+(o.extra&&o.extra[i]?'<br>'+o.extra[i]:'')+(o.meta!=null&&v!=null?'<br>'+((o.menor?v<=o.meta:v>=o.meta)?'dentro da meta':'fora da meta'):'')+(PC[i]?'<br><i>'+(o.vazio?(o.vzTxt||'poucos casos'):parcTxt(m)+': ainda vai mudar')+'</i>':''),o.go?o.go(i):(o.ir&&v!=null?goMes(m,o.ir):null)); });
+      var v=vals[i], w=n<2?W:(W-pl-pr)/(n-1), tipB=(o.banda&&o.banda.lo[i]!=null&&o.banda.hi[i]!=null?'<br>Faixa normal (p-chart): '+fmtG(o.banda.lo[i],o.un)+' a '+fmtG(o.banda.hi[i],o.un):''); s+=hitRect(x(i)-w/2,0,w,H,'<b>'+(o.tit?o.tit(m,i):compLabel(m))+'</b><br>'+o.titulo+': '+fmtG(v,o.un)+(o.extra&&o.extra[i]?'<br>'+o.extra[i]:'')+tipB+(o.meta!=null&&v!=null?'<br>'+((o.menor?v<=o.meta:v>=o.meta)?'dentro da meta':'fora da meta'):'')+(PC[i]?'<br><i>'+(o.vazio?(o.vzTxt||'poucos casos'):parcTxt(m)+': ainda vai mudar')+'</i>':''),o.go?o.go(i):(o.ir&&v!=null?goMes(m,o.ir):null)); });
     if (ult>=0) s+='<text x="'+Math.min(x(ult),W-pr)+'" y="'+(y(vals[ult])-9)+'" text-anchor="'+(ult===n-1?'end':'middle')+'" font-size="11" font-weight="700" style="fill:var(--ink)">'+fmtG(vals[ult],o.un)+'</text>';
     return s+'</svg>';
   }
@@ -89,10 +93,11 @@
     var ms=mesesGraficos();
     if (!ms.length){ el.innerHTML='<div class="empty">Importe planilhas para ver a comparação mês a mês.</div>'; return; }
     function rs(m){ return state.docs[m]?resumo(atosDoMes(m)):null; }
+    var todosInc=typeof incTodos==='function'?incTodos():[], kvK1=ms.map(function(m){ return state.docs[m]&&typeof kpi1Mes==='function'?kpi1Mes(state.docs[m].atos,todosInc):null; }), cepK1=typeof kpi1BandaP==='function'?kpi1BandaP(kvK1,ms):null;
     var cards=[
       {t:'KPI-02 · finalizados no prazo', un:'%', v:ms.map(function(m){ var r=rs(m); return r&&r.n?r.kpi:null; }), meta:null, ir:'fp', ex:ms.map(function(m){ var r=rs(m); return r?r.dentro+' de '+r.n+' registrados':''; })},
       {t:'KPI-02 comp. · cancelamento', un:'%', v:ms.map(function(m){ var r=rs(m), x=cancSoTri7Mes(m).length; return r&&r.total?(r.N+x)/(r.total+x)*100:null; }), ir:'nao', menor:true, ex:ms.map(function(m){ var r=rs(m), x=cancSoTri7Mes(m).length; return r?(r.N+x)+' de '+(r.total+x)+' protocolos'+(x?' ('+x+' só no Tri7)':''):''; })},
-      {t:'KPI-01 · inconformidades', un:'%', v:serieKPI('KPI-01',ms), meta:metaDe('KPI-01',16.5), menor:true, ir:'k1'},
+      {t:'KPI-01 · inconformidades', un:'%', v:serieKPI('KPI-01',ms), meta:metaDe('KPI-01',16.5), menor:true, ir:'k1', banda:cepK1?{lo:cepK1.lo,hi:cepK1.hi}:null, cep:cepK1, ex:kvK1.map(function(q,i){ return q?(q.c+' de '+q.n+' atos'+(q.u!=null?' · '+numBR(q.u,1)+' erros/100 atos':'')+(cepK1&&cepK1.sinal[i]?' · '+kpi1SinalTxt(cepK1.sinal[i]):'')):''; })},
       {t:'Mediana bruta até o registro', un:'d.u.', v:ms.map(function(m){ var r=rs(m); return r?r.medB:null; }), meta:20, menor:true, ir:'nat', zero:true},
       {t:'Aprovados na 1ª qualificação', un:'%', v:ms.map(function(m){ var r=rs(m); return r&&r.n?r.prim/r.n*100:null; }), ir:'ex'},
       {t:'Certidões no prazo', un:'%', v:ms.map(function(m){ if (!state.cert[m]) return null; var c=certCalc(state.cert[m].recs).filter(function(x){return !x.intim;}); return c.length?c.filter(function(x){return x.ok;}).length/c.length*100:null; }), ir:'cer', ex:ms.map(function(m){ if (!state.cert[m]) return ''; var a=certCalc(state.cert[m].recs), x=a.filter(function(c){ return c.intim; }).length; return x?'sem '+x+' do fluxo de intimação (fora do cálculo)':''; })},
@@ -108,9 +113,10 @@
       var pIdx=mesParcial(ms[idx]); if (pIdx) ant=-1; // 0.24.0: mês parcial não compara com o anterior
       var v=c.v[idx], dl=ant>=0?v-c.v[ant]:null, bom=dl==null||dl===0?null:(c.menor?dl<0:dl>0);
       var fora=c.meta!=null?c.v.filter(function(x){ return x!=null&&(c.menor?x>c.meta:x<c.meta); }).length:0;
+      var sCep=''; if (c.cep){ var uf=-1; for (var ci=ms.length-1;ci>=0;ci--){ if (c.cep.sinal[ci]&&!mesParcial(ms[ci])){ uf=ci; break; } } if (uf>=0) sCep=' · '+kpi1SinalPill(c.cep.sinal[uf]); }
       return '<div class="gm-card"><div class="gm-h"><span class="gm-t">'+esc(c.t)+'</span><span class="gm-v">'+fmtG(v,c.un)+'</span></div>'+
-        '<div class="gm-s">'+compLabel(ms[idx]).slice(4)+(pIdx?' · <span class="pill mute">'+parcTxt(ms[idx])+'</span>':'')+(dl!=null?' · <span class="'+(bom==null?'':bom?'gm-bom':'gm-mau')+'">'+(dl>0?'▲ ':dl<0?'▼ ':'')+fmtG(Math.abs(dl),c.un==='%'?'pp':c.un)+'</span> vs '+MES_AB[+ms[ant].slice(5)-1]:'')+(c.meta!=null?' · '+(fora?fora+' mês(es) fora da meta':'sempre na meta'):'')+'</div>'+
-        graficoLinha(ms,c.v,{titulo:c.t,un:c.un,meta:c.meta,menor:c.menor,zero:c.zero,extra:c.ex,ir:c.ir})+'<button type="button" class="lnk gm-ir" data-ir="'+c.ir+'">Ver detalhes</button></div>';
+        '<div class="gm-s">'+compLabel(ms[idx]).slice(4)+(pIdx?' · <span class="pill mute">'+parcTxt(ms[idx])+'</span>':'')+(dl!=null?' · <span class="'+(bom==null?'':bom?'gm-bom':'gm-mau')+'">'+(dl>0?'▲ ':dl<0?'▼ ':'')+fmtG(Math.abs(dl),c.un==='%'?'pp':c.un)+'</span> vs '+MES_AB[+ms[ant].slice(5)-1]:'')+(c.meta!=null?' · '+(fora?fora+' mês(es) fora da meta':'sempre na meta'):'')+sCep+'</div>'+
+        graficoLinha(ms,c.v,{titulo:c.t,un:c.un,meta:c.meta,menor:c.menor,zero:c.zero,banda:c.banda,extra:c.ex,ir:c.ir})+'<button type="button" class="lnk gm-ir" data-ir="'+c.ir+'">Ver detalhes</button></div>';
     }).join('');
   }
   function goAttr(a){ if (!a) return ''; var id=++goN; GO[id]=a;
