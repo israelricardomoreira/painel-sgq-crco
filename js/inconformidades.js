@@ -1,5 +1,5 @@
 /* Painel SGQ · CRCO — js/inconformidades.js (0.12.0: o app.js foi dividido por página; tudo continua no mesmo escopo global, na ordem do index.html) */
-(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/inconformidades.js']='1.0.0';
+(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/inconformidades.js']='1.1.0';
   var INC_PASSO=50;
   function incRecs(){ var out=[]; Object.keys(state.inconf).sort().forEach(function(m){ if (state.periodo==='todos'||state.periodo===m) out=out.concat(state.inconf[m]); }); return out; }
   function incTodos(){ var out=[]; Object.keys(state.inconf).forEach(function(m){ out=out.concat(state.inconf[m]); }); return out; }
@@ -45,6 +45,30 @@
   function kpi1SinalTxt(sinal){
     return sinal==='alta'?'mudança real ↑':sinal==='baixa'?'melhora real ↓':sinal==='pequena'?'amostra pequena':sinal==='normal'?'oscilação normal':'';
   }
+  function kpi1MixAjustado(meses, todos){
+    if (!meses||meses.length<2) return null;
+    var nc={}; (todos||[]).forEach(function(r){ if (r.t==='RI') nc[r.c]=1; });
+    var base=meses.filter(function(m){ return state.docs[m]&&!(typeof mesParcial==='function'&&mesParcial(m)); });
+    if (base.length<2) base=meses.filter(function(m){ return !!state.docs[m]; });
+    if (base.length<2) return null;
+    var totNat={}, errNat={}, totGeral=0;
+    base.forEach(function(m){
+      var R=(state.docs[m].atos||[]).filter(function(a){ return a.cat==='R'; });
+      R.forEach(function(a){ var n=a.nat||'(sem natureza)'; totNat[n]=(totNat[n]||0)+1; totGeral++; if (nc[a.c]) errNat[n]=(errNat[n]||0)+1; });
+    });
+    if (totGeral<=0) return null;
+    var nats=Object.keys(totNat), w={}, pHist={};
+    nats.forEach(function(n){ w[n]=totNat[n]/totGeral; pHist[n]=totNat[n]?(errNat[n]||0)/totNat[n]:0; });
+    return meses.map(function(m){
+      var d=state.docs[m]; if (!d||!d.atos) return null;
+      var R=d.atos.filter(function(a){ return a.cat==='R'; }); if (!R.length) return null;
+      var mNat={}, mErr={}, cTot=0;
+      R.forEach(function(a){ var n=a.nat||'(sem natureza)'; mNat[n]=(mNat[n]||0)+1; if (nc[a.c]){ mErr[n]=(mErr[n]||0)+1; cTot++; } });
+      var pad=0; nats.forEach(function(n){ var q=mNat[n]||0, p=(q>=5)?((mErr[n]||0)/q):pHist[n]; pad+=w[n]*p; });
+      pad*=100; var real=cTot/R.length*100;
+      return {pad:pad, real:real, efeitoMix:real-pad};
+    });
+  }
   function producaoPeriodo(det){ var p={}, e={}; Object.keys(state.docs).forEach(function(m){ if (state.periodo!=='todos'&&state.periodo!==m) return; var pr=(state.docs[m].raw||{}).producao||{}; Object.keys(pr).forEach(function(k){ var v=pr[k], n=typeof v==='number'?v:v.d; p[k]=(p[k]||0)+n; if (v&&v.e){ var E=e[k]=e[k]||{}; Object.keys(v.e).forEach(function(x){ E[x]=(E[x]||0)+v.e[x]; }); } }); }); return det?{docs:p,etapas:e}:p; }
   function renderK1(atos){
     var todos=incTodos();
@@ -69,10 +93,12 @@
     // tabela mensal (RI)
     var meses=Object.keys(state.docs).sort();
     if (meses.length){
-      var kv=meses.map(function(m){ return kpi1Mes(state.docs[m].atos,todos); }), cep=kpi1BandaP(kv,meses);
-      h+='<div class="sub-h">Mês a mês</div><div class="tbl-wrap"><table style="max-width:920px"><thead><tr><th>Mês</th><th>Registrados</th><th>Com inconformidade</th><th>KPI-01</th><th>Erro externo</th><th>Erros / 100 atos</th><th>Sinal (p-chart)</th></tr></thead><tbody>'+
-      meses.map(function(m,i){ var q=kv[i];
-        return '<tr><td>'+nomeMes(m)+'</td><td>'+q.n+'</td><td>'+q.c+'</td><td><b>'+pct(q.k)+'</b></td><td>'+pct(q.ke)+'</td><td>'+(q.u!=null?numBR(q.u,1):'—')+'</td><td>'+(cep?kpi1SinalPill(cep.sinal[i]):(q.n>0&&q.n<K1_MIN_AMOSTRA?kpi1SinalPill('pequena'):'—'))+'</td></tr>'; }).join('')+'</tbody></table></div>';
+      var kv=meses.map(function(m){ return kpi1Mes(state.docs[m].atos,todos); }), cep=kpi1BandaP(kv,meses), mix=kpi1MixAjustado(meses,todos);
+      h+='<div class="sub-h">Mês a mês</div><div class="tbl-wrap"><table style="max-width:1020px"><thead><tr><th>Mês</th><th>Registrados</th><th>Com inconformidade</th><th>KPI-01</th><th>Ajustado (mix)</th><th>Erro externo</th><th>Erros / 100 atos</th><th>Sinal (p-chart)</th></tr></thead><tbody>'+
+      meses.map(function(m,i){ var q=kv[i], mx=mix&&mix[i];
+        return '<tr><td>'+nomeMes(m)+'</td><td>'+q.n+'</td><td>'+q.c+'</td><td><b>'+pct(q.k)+'</b></td><td title="'+(mx?'Efeito mix: '+(mx.efeitoMix>=0?'+':'')+numBR(mx.efeitoMix,1)+' p.p.':'')+'">'+(mx?pct(mx.pad):'—')+'</td><td>'+pct(q.ke)+'</td><td>'+(q.u!=null?numBR(q.u,1):'—')+'</td><td>'+(cep?kpi1SinalPill(cep.sinal[i]):(q.n>0&&q.n<K1_MIN_AMOSTRA?kpi1SinalPill('pequena'):'—'))+'</td></tr>'; }).join('')+'</tbody></table></div>';
+      if (mix){ var uf=-1; for (var mi=meses.length-1;mi>=0;mi--){ if (mix[mi]&&!(typeof mesParcial==='function'&&mesParcial(meses[mi]))){ uf=mi; break; } }
+        if (uf>=0){ var mu=mix[uf]; h+='<p class="hint"><b>Ajustado (mix)</b> estima quanto seria o KPI-01 se o mês tivesse a mesma proporção histórica de naturezas. Em '+nomeMes(meses[uf])+': real <b>'+pct(mu.real)+'</b> vs ajustado <b>'+pct(mu.pad)+'</b> (efeito mix de '+(mu.efeitoMix>=0?'+':'')+numBR(mu.efeitoMix,1)+' p.p.).</p>'; } }
     } }
     // filtros
     h+='<div class="search" style="margin-top:16px">'+''+
