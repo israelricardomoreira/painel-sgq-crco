@@ -1,5 +1,5 @@
 /* Painel SGQ · CRCO — js/prazos.js (0.12.0: o app.js foi dividido por página; tudo continua no mesmo escopo global, na ordem do index.html) */
-(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/prazos.js']='0.42.0';
+(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/prazos.js']='1.0.0';
   // 0.31.0: texto da comparação com o mês anterior (diferença entre os valores como aparecem na tela, com 1 casa; inteiro = contagem)
   function apoCmpTxt(atual, ant, un, inteiro, rotMes){ if (atual==null||ant==null||isNaN(atual)||isNaN(ant)) return '';
     var r1=function(x){ return Math.round(x*10)/10; }, d=inteiro?Math.round(atual-ant):r1(r1(atual)-r1(ant)), m=esc(rotMes), q=inteiro?String(Math.abs(d)):f1(Math.abs(d));
@@ -7,6 +7,33 @@
   // 0.32.0: contratos registrados dentro da meta do projeto (mesma conta de Capacidade e gargalo: GA_CONTRATO e GA_META, em js/gargalo.js)
   function contratosMeta(L){ var R=L.filter(function(a){ return a.cat==='R'&&a.bruto!=null&&GA_CONTRATO.test(a.nat||''); }), ate=R.filter(function(a){ return a.bruto<=GA_META; });
     return {R:R, n:R.length, ate:ate.length, p:R.length?ate.length/R.length*100:null, med:R.length?mediana(R.map(function(a){ return a.bruto; })):null}; }
+  function atencaoAgoraHTML(r, k1, meta1, v13, meta13, cepK1, msG){
+    var itens=[];
+    if (k1&&k1.k!=null&&k1.k>meta1){ itens.push({niv:'crit',txt:'KPI-01 fora da meta ('+pct(k1.k)+' vs ≤ '+numBR(meta1,1)+'%)',ir:'k1',lbl:'Ver inconformidades'}); }
+    else if (cepK1&&cepK1.sinal){
+      var uf=-1; for (var i=(msG||[]).length-1;i>=0;i--){ if (cepK1.sinal[i]&&!(typeof mesParcial==='function'&&mesParcial(msG[i]))){ uf=i; break; } }
+      if (uf>=0&&cepK1.sinal[uf]==='alta') itens.push({niv:'crit',txt:'KPI-01 com mudança real acima da faixa normal em '+nomeMes(msG[uf])+' (p-chart ±3σ)',ir:'k1',lbl:'Analisar KPI-01'});
+    }
+    if (v13!=null&&v13>meta13) itens.push({niv:'crit',txt:'KPI-13 acima da meta ('+numBR(v13,2)+' min vs ≤ '+numBR(meta13,0)+' min)',ir:'at',lbl:'Ver atendimento'});
+    if (r&&r.aberto>0) itens.push({niv:'warn',txt:r.aberto+' ato(s) fora do prazo em aberto aguardando justificativa',ir:'fp',lbl:'Justificar agora'});
+    if (r&&r.I>0) itens.push({niv:'warn',txt:r.I+' ato(s) sem histórico suficiente ficaram fora do cálculo',ir:'imp',lbl:'Reimportar dados'});
+    if (!itens.length) return '';
+    var temCrit=itens.some(function(x){ return x.niv==='crit'; });
+    return '<div class="atencao-box'+(temCrit?'':' warn')+'" role="region" aria-label="Atenção agora"><div class="atencao-h"><span>Atenção agora</span><span class="pill '+(temCrit?'crit':'warn')+'">'+itens.length+(itens.length===1?' ponto':' pontos')+'</span></div><div class="atencao-list">'+
+      itens.map(function(x){ return '<div class="atencao-it '+x.niv+'"><span class="atencao-txt"><i class="atencao-dot" aria-hidden="true"></i><span>'+esc(x.txt)+'</span></span><button type="button" class="btn sm" data-ir="'+x.ir+'">'+esc(x.lbl)+'</button></div>'; }).join('')+'</div></div>';
+  }
+  function prazoBarraHTML(r){
+    if (!r||r.medB==null||r.medL==null) return '';
+    var cart=Math.max(0,r.medL), cli=Math.max(0,r.mEsp||0), tot=Math.max(cart+cli,r.medB), escala=Math.max(20,tot*1.15);
+    var pCart=Math.min(100,cart/escala*100), pCli=Math.min(100-pCart,cli/escala*100), pLim=Math.min(98,20/escala*100);
+    var folga=Math.max(0,20-r.medB);
+    var frase=cli>cart
+      ?'A maior parte do prazo é espera do cliente ('+f1(cli)+' d.u.) — no cartório leva '+f1(cart)+' d.u. (limite legal: 20 d.u.).'
+      :'Tempo típico de '+f1(r.medB)+' d.u. ('+f1(cart)+' d.u. no cartório · '+f1(cli)+' d.u. espera do cliente) — folga de '+f1(folga)+' d.u. até o limite legal.';
+    return '<div class="prazo-dec"><div class="prazo-dec-h"><b>Composição do prazo até o registro</b><span>'+esc(frase)+'</span></div>'+
+      '<div class="prazo-trk" aria-hidden="true">'+(pCart>0?'<div class="prazo-seg prazo-seg-cart'+(pCli<=0?' solo':'')+'" style="width:'+pCart.toFixed(1)+'%"></div>':'')+(pCli>0?'<div class="prazo-seg prazo-seg-cli'+(pCart<=0?' solo':'')+'" style="width:'+pCli.toFixed(1)+'%"></div>':'')+'<div class="prazo-lim" style="left:'+pLim.toFixed(1)+'%"><span>20 d.u.</span></div></div>'+
+      '<div class="prazo-leg"><span><i style="background:var(--serie)"></i>Com o cartório (mediana líquida): <b>'+f1(cart)+' d.u.</b></span><span><i style="background:color-mix(in srgb,var(--warn) 72%,var(--surface))"></i>Espera do cliente (média): <b>'+f1(cli)+' d.u.</b></span><span class="mut">Mediana bruta total: <b>'+f1(r.medB)+' d.u.</b></span></div></div>';
+  }
   function pintarGeral(atos){
     var r=resumo(atos);
     // 0.13.0: indicadores oficiais em destaque (valor, meta, situação, linha do ano e selo de lançado); o apoio fica numa faixa
@@ -21,6 +48,7 @@
     var tudo=[]; Object.keys(state.docs).forEach(function(m){ if (state.periodo==='todos'||state.periodo===m) tudo=tudo.concat(state.docs[m].atos.filter(function(a){ return a.cat==='R'||a.cat==='N'; })); });
     var cO=tudo.filter(function(a){ return origemAto(a)==='central'; }).length;
     var todosInc=incTodos(), k1=todosInc.length?kpi1Mes(atos,todosInc):null, meta1=metaDe('KPI-01',16.5);
+    var cepK1=todosInc.length&&typeof kpi1BandaP==='function'&&typeof kpi1Mes==='function'?kpi1BandaP(msG.map(function(m){ return state.docs[m]?kpi1Mes(state.docs[m].atos,todosInc):null; }),msG):null;
     var S13=mesSel&&state.senhas[mesSel]?senhasResumo(state.senhas[mesSel].L):null, v13=S13?Math.round(S13.med/60*100)/100:null, meta13=metaDe('KPI-13',15);
     var R0=r.Rall, liq=r.R.filter(function(a){return a.liq!=null;}), ncS={}; todosInc.forEach(function(r2){ if (r2.t==='RI') ncS[r2.c]=1; });
     var FV='Produção por Etapa do VHL (registro = Revisão Oficial; selo do Tri7 quando houver)', PER=(mesSel?nomeMes(mesSel):'período todo')+(filtroOrig?' · filtro de origem ativo':'');
@@ -30,11 +58,11 @@
     var oK01={parc:PCg, go:k1?goLista('KPI-01 · registrados com inconformidade · '+PER,'atos',R0.filter(function(a){ return ncS[a.c]; })):null, f:k1?kConta('atos registrados com pelo menos 1 inconformidade (interna ou externa) ÷ atos registrados', k1.c+' ÷ '+k1.n, k1.k!=null?pct(k1.k):null, 'PAINEL-04 (inconformidades) × Produção por Etapa do VHL', 'Um ato com 3 inconformidades conta 1 vez.'):''};
     var oK13={parc:PCg, go:S13?goLista('KPI-13 · senhas atendidas · '+nomeMes(mesSel),'senhas',at13):null, f:S13?kConta('soma da espera (emissão → chamada) ÷ senhas chamadas', numBR(S13.med*S13.na/60,0)+' min ÷ '+S13.na, numBR(v13,2)+' min', 'Consulta de senhas', 'Todas as filas. Senhas não chamadas (desistências: '+S13.des+') ficam fora.'):''};
     var LIVRO_H='<div class="livro-h" aria-hidden="true"><span>Indicador</span><span>Resultado</span><span>Meta</span><span>Situação</span><span>'+(msG.length>1?esc(nomeMes(msG[0]))+' a '+esc(nomeMes(msG[msG.length-1])):'Meses')+'</span><span>ANOREG+</span><span></span></div>';
-    $('kpis').innerHTML='<div class="of" role="list" aria-label="Indicadores oficiais">'+LIVRO_H+
+    $('kpis').innerHTML=atencaoAgoraHTML(r,k1,meta1,v13,meta13,cepK1,msG)+'<div class="of" role="list" aria-label="Indicadores oficiais">'+LIVRO_H+
       oficialHTML('KPI-02','Finalizados no prazo',r.n?pctK(r.kpi).replace('%',''):'—',r.n?'%':'',r.dentro+' de '+r.n+' registrados'+(r.J?' · '+r.J+' justificado'+(r.J>1?'s':''):'')+parSel,null,r.n?{c:'mute',t:'Baseline'}:null,'sem meta fixada (baseline)',serieKPI('KPI-02',msG),null,mesSel,filtroOrig,oK02)+
       oficialHTML('KPI-01','Atos com inconformidade',k1&&k1.k!=null?pct(k1.k).replace('%',''):'—',k1&&k1.k!=null?'%':'',k1?k1.c+' de '+k1.n+' registrados'+parSel:'importe as inconformidades',meta1,k1&&k1.k!=null?(k1.k<=meta1?{c:'good',t:'Atende'}:{c:'crit',t:'Não atende'}):null,'meta ≤ '+numBR(meta1,1)+'%',serieKPI('KPI-01',msG),meta1,mesSel,filtroOrig,oK01)+
       oficialHTML('KPI-13','Espera para atendimento',v13!=null?numBR(v13,2):'—',v13!=null?'min':'',S13?'média de todas as filas · '+S13.na+' senhas':(mesSel?'importe a consulta de senhas':'escolha um mês no Período'),meta13,v13!=null?(v13<=meta13?{c:'good',t:'Atende'}:{c:'crit',t:'Não atende'}):null,'meta ≤ '+numBR(meta13,0)+' min',serieKPI('KPI-13',msG),meta13,mesSel,false,oK13)+
-      '</div><h2 class="apoio-t">Como o prazo do RI se formou</h2><div class="apoio">'+
+      '</div><h2 class="apoio-t">Como o prazo do RI se formou</h2>'+prazoBarraHTML(r)+'<div class="apoio">'+
       apoioHTML('Mediana bruta',f1(r.medB),'d.u.','média '+f1(r.mB)+' · 90% em até '+f1(eb.p90)+apoCmp(r.medB,rA&&rA.medB,'d.u.'),{go:goLista('Mediana bruta · registrados sem justificativa · '+PER,'atos',r.R), f:kConta('mediana dos dias úteis do ingresso ao registro', r.R.length+' atos', f1(r.medB)+' d.u.', FV, 'Justificados ficam fora das estatísticas de tempo.')})+
       apoioHTML('Folga até o limite',ef.n?f1(ef.mediana):'—','d.u.',ef.n?(alto?'<span class="at">'+pa+'</span>':pa)+' com 3 d.u. ou menos':'',{go:goLista('Folga · registrados no prazo · '+PER,'atos',r.R.filter(function(a){return a.dentro&&a.bruto!=null;})), f:kConta('mediana de (limite − dias úteis gastos) nos atos no prazo', ef.n+' atos · '+apert+' com 3 d.u. ou menos', ef.n?f1(ef.mediana)+' d.u.':null, FV)})+
       apoioHTML('Mediana líquida',f1(r.medL),'d.u.','tempo com o cartório'+apoCmp(r.medL,rA&&rA.medL,'d.u.'),{go:goLista('Mediana líquida · '+PER,'atos',liq), f:kConta('mediana da soma dos dias úteis nas etapas do cartório, até o registro', liq.length+' atos com histórico de etapas', f1(r.medL)+' d.u.', FV, 'Etapas depois do registro não entram. Nunca passa do bruto.')})+

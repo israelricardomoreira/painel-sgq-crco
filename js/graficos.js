@@ -1,5 +1,5 @@
 /* Painel SGQ · CRCO — js/graficos.js (0.12.0: o app.js foi dividido por página; tudo continua no mesmo escopo global, na ordem do index.html) */
-(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/graficos.js']='0.42.0';
+(window.PAINEL_ARQ=window.PAINEL_ARQ||{})['js/graficos.js']='1.0.0';
   function mesesGraficos(){
     var s={}; [state.docs,state.cert,state.senhas,state.k9,state.inconf,state.serv].forEach(function(o){ Object.keys(o||{}).forEach(function(m){ if (/^\d{4}-\d{2}$/.test(m)) s[m]=1; }); });
     Object.keys(HIST_SEMENTE).forEach(function(m){ s[m]=1; }); Object.keys(state.kp).forEach(function(m){ if (state.kp[m]&&state.kp[m].hist) s[m]=1; });
@@ -86,6 +86,18 @@
     el.innerHTML=corpo?seg+corpo:'<div class="empty">Sem registros em '+esc(nomeMes(m))+'.</div>';
   }
   function serieKPI(id, ms){ return ms.map(function(m){ var o=kpiValor(id,m); return o?(o.r!=null?o.r:o.n):null; }); }
+  function gmConclusao(c, ms, idx, ant, dl, bom, pIdx){
+    if (pIdx) return {txt:'Mês em andamento — números ainda parciais.', cls:''};
+    var uf=-1; if (c.cep&&c.cep.sinal){ for (var ci=ms.length-1;ci>=0;ci--){ if (c.cep.sinal[ci]&&!mesParcial(ms[ci])){ uf=ci; break; } } }
+    if (uf>=0&&c.cep.sinal[uf]==='alta') return {txt:'Mudança real acima da faixa normal (p-chart ±3σ) — investigar causa.', cls:'crit'};
+    var v=c.v[idx];
+    if (c.meta!=null&&v!=null&&(c.menor?v>c.meta:v<c.meta)) return {txt:'Fora da meta ('+fmtG(v,c.un)+' vs meta '+fmtG(c.meta,c.un)+').', cls:'crit'};
+    if (uf>=0&&c.cep.sinal[uf]==='baixa') return {txt:'Melhora real abaixo da faixa normal (p-chart ±3σ).', cls:'good'};
+    if (dl!=null&&bom===true) return {txt:'Melhorou '+fmtG(Math.abs(dl),c.un==='%'?'pp':c.un)+' frente a '+MES_AB[+ms[ant].slice(5)-1]+'.', cls:'good'};
+    if (dl!=null&&bom===false) return {txt:'Piorou '+fmtG(Math.abs(dl),c.un==='%'?'pp':c.un)+' frente a '+MES_AB[+ms[ant].slice(5)-1]+(c.cep?' (dentro da oscilação normal).':'.'), cls:''};
+    return {txt:c.meta!=null?'Dentro da meta no último mês fechado.':'Série histórica estável.', cls:''};
+  }
+  document.addEventListener('click',function(e){ var b=e.target&&e.target.closest?e.target.closest('[data-gmtodos]'):null; if (b){ state.gmTodos=b.dataset.gmtodos==='1'; renderGraficos(); } });
   function renderGraficos(){
     var el=$('graficos'); if (!el) return; var gt=$('gmTit'), gn=$('gmNota'); if (gt) gt.textContent='Comparação mês a mês'; if (gn) gn.textContent='Últimos 12 meses · linha tracejada = meta · ponto vermelho = fora da meta · toque ou passe o mouse para ver o valor';
     if (atrAtual()!=='RI'){ if (svModo()==='todas') renderComparativo(); else el.innerHTML=servGraficosHTML(); return; } aplicarTri7();
@@ -108,16 +120,26 @@
       {t:'KPI-03 comp. · Google', un:'', v:serieKPI('KPI-03 (Comp.)',ms), meta:metaDe('KPI-03 (Comp.)',80), ir:'lanc'},
       {t:'Volume RI (atos, sem pesquisas qualificadas)', un:'', v:ms.map(function(m){ var d=state.docs[m]; return d?d.atos.length:null; }), ir:'nat', zero:true}
     ];
-    el.innerHTML=cards.filter(function(c){ return c.v.some(function(v){return v!=null&&!isNaN(v);}); }).map(function(c){
+    var PRINC=['KPI-01 · inconformidades','KPI-02 · finalizados no prazo','Mediana bruta até o registro','KPI-13 · espera média'];
+    var prep=cards.filter(function(c){ return c.v.some(function(v){return v!=null&&!isNaN(v);}); }).map(function(c,orig){
       var idx=-1; c.v.forEach(function(v,i){ if (v!=null&&!isNaN(v)) idx=i; }); var ant=-1; for (var i=idx-1;i>=0;i--){ if (c.v[i]!=null&&!isNaN(c.v[i])){ ant=i; break; } }
       var pIdx=mesParcial(ms[idx]); if (pIdx) ant=-1; // 0.24.0: mês parcial não compara com o anterior
       var v=c.v[idx], dl=ant>=0?v-c.v[ant]:null, bom=dl==null||dl===0?null:(c.menor?dl<0:dl>0);
       var fora=c.meta!=null?c.v.filter(function(x){ return x!=null&&(c.menor?x>c.meta:x<c.meta); }).length:0;
       var sCep=''; if (c.cep){ var uf=-1; for (var ci=ms.length-1;ci>=0;ci--){ if (c.cep.sinal[ci]&&!mesParcial(ms[ci])){ uf=ci; break; } } if (uf>=0) sCep=' · '+kpi1SinalPill(c.cep.sinal[uf]); }
-      return '<div class="gm-card"><div class="gm-h"><span class="gm-t">'+esc(c.t)+'</span><span class="gm-v">'+fmtG(v,c.un)+'</span></div>'+
+      var concl=gmConclusao(c,ms,idx,ant,dl,bom,pIdx);
+      var prio=concl.cls==='crit'?0:(PRINC.indexOf(c.t)>=0?1:2);
+      var html='<div class="gm-card"><div class="gm-h"><span class="gm-t">'+esc(c.t)+'</span><span class="gm-v">'+fmtG(v,c.un)+'</span></div>'+
         '<div class="gm-s">'+compLabel(ms[idx]).slice(4)+(pIdx?' · <span class="pill mute">'+parcTxt(ms[idx])+'</span>':'')+(dl!=null?' · <span class="'+(bom==null?'':bom?'gm-bom':'gm-mau')+'">'+(dl>0?'▲ ':dl<0?'▼ ':'')+fmtG(Math.abs(dl),c.un==='%'?'pp':c.un)+'</span> vs '+MES_AB[+ms[ant].slice(5)-1]:'')+(c.meta!=null?' · '+(fora?fora+' mês(es) fora da meta':'sempre na meta'):'')+sCep+'</div>'+
+        '<div class="gm-concl'+(concl.cls?' '+concl.cls:'')+'">'+esc(concl.txt)+'</div>'+
         graficoLinha(ms,c.v,{titulo:c.t,un:c.un,meta:c.meta,menor:c.menor,zero:c.zero,banda:c.banda,extra:c.ex,ir:c.ir})+'<button type="button" class="lnk gm-ir" data-ir="'+c.ir+'">Ver detalhes</button></div>';
-    }).join('');
+      return {prio:prio, orig:orig, html:html};
+    });
+    prep.sort(function(a,b){ return a.prio-b.prio || a.orig-b.orig; });
+    var lim=state.gmTodos?prep.length:Math.max(4,prep.filter(function(x){ return x.prio===0; }).length);
+    var vis=prep.slice(0,lim);
+    var tog=prep.length>4?'<div class="gm-mais"><button type="button" class="btn sm" data-gmtodos="'+(state.gmTodos?'0':'1')+'">'+(state.gmTodos?'Mostrar só os principais':'Mostrar todos os '+prep.length+' indicadores')+'</button></div>':'';
+    el.innerHTML=vis.map(function(x){ return x.html; }).join('')+tog;
   }
   function goAttr(a){ if (!a) return ''; var id=++goN; GO[id]=a;
     if (goN%5000===0) Object.keys(GO).forEach(function(k){ if (+k<goN-60000) delete GO[k]; });
